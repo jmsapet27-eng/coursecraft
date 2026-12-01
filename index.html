@@ -61,7 +61,9 @@ case'start':case'finish':case'split':{const c=b==='start'?'#1f7a45':b==='split'?
 case'ingate':case'outgate':return L(-h,0,h,0,'#999',.05)+L(-h,0,-h*.3,-1.2,'#8b5a2b',.1)+L(h,0,h*.3,-1.2,'#8b5a2b',.1)+p(-h,0)+p(h,0)+`<text y=".9" text-anchor="middle" font-size=".7" font-weight="700" fill="#333">${b==='ingate'?'IN':'OUT'}</text>`;
 default:return R(-h,-e,w,d,'#d9cfae')+R(-h,-e,w,.35,'#8a6d3b')+`<text y=".3" text-anchor="middle" font-size=".7" font-weight="700" fill="#333">JURY</text>`}}
 let D={courses:[],obstacles:[],settings:{snap:true,grid:true,speed:350},templates:[]},C,sel=null,dir=null,view={x:-3,y:-3,w:66,h:46},trackMode=false,drag=null,dirty=new Set(),timer;
-const norm=c=>({id:c.id||uid(),name:c.name||'Untitled course',desc:c.desc||'',arena:{l:+(c.arena&&c.arena.l)||60,w:+(c.arena&&c.arena.w)||40},speed:+c.speed||350,autoTrack:c.autoTrack!==false,line:['tight','average','wide'].includes(c.line)?c.line:'average',autoCurves:c.autoCurves!==false,show:c.show||'',cls:c.cls||'',heights:c.heights||'',designer:c.designer||'',arenaName:c.arenaName||'',curves:Array.isArray(c.curves)?c.curves:[],track:Array.isArray(c.track)?c.track:[],items:Array.isArray(c.items)?c.items:[]});
+const norm1=c=>({id:c.id||uid(),name:c.name||'Untitled course',desc:c.desc||'',arena:{l:+(c.arena&&c.arena.l)||60,w:+(c.arena&&c.arena.w)||40},speed:+c.speed||350,autoTrack:c.autoTrack!==false,line:['tight','average','wide'].includes(c.line)?c.line:'average',autoCurves:c.autoCurves!==false,show:c.show||'',cls:c.cls||'',heights:c.heights||'',designer:c.designer||'',arenaName:c.arenaName||'',curves:Array.isArray(c.curves)?c.curves:[],track:Array.isArray(c.track)?c.track:[],items:Array.isArray(c.items)?c.items:[]});
+const norm=c=>{const o=norm1(c),sp=new Set(o.items.filter(i=>i.base==='split').map(i=>i.id));
+if(o.track.some(p=>sp.has(p.id))){o.track=o.track.filter(p=>!sp.has(p.id));o.autoCurves=true;o.curves=[]}return o};
 const newCourse=n=>norm({name:n,speed:D.settings.speed});
 const item=id=>C.items.find(i=>i.id===id),sn=v=>D.settings.snap?Math.round(v*2)/2:Math.round(v*100)/100;
 const rot=(x,y,a)=>{a*=Math.PI/180;return[x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a)]};
@@ -88,6 +90,18 @@ function curves(){const n=Math.max(C.track.length-1,0);C.curves.length=n;for(let
 function blen(k){const P=C.track[k],Q=C.track[k+1],c=C.curves[k];let s=0,p=P;for(let i=1;i<=NS;i++){const q=bz(P,c.c1,c.c2,Q,i/NS);s+=Math.hypot(q.x-p.x,q.y-p.y);p=q}return s*MPU}
 const total=()=>{curves();let s=0;for(let k=0;k<C.track.length-1;k++)s+=blen(k);return s};
 const straight=()=>C.track.reduce((s,p,k)=>k?s+Math.hypot(p.x-C.track[k-1].x,p.y-C.track[k-1].y)*MPU:0,0);
+/* SPLIT TIMERS are free items. They never shape the riding line; their phase is read from where they sit on it. */
+function along(x,y){curves();const T=C.track;let best=null,cum=0;
+for(let k=0;k<T.length-1;k++){const c=C.curves[k];let p=T[k];
+for(let i=1;i<=NS;i++){const q=bz(T[k],c.c1,c.c2,T[k+1],i/NS),dx=q.x-p.x,dy=q.y-p.y,l2=dx*dx+dy*dy,l=Math.sqrt(l2),
+t=l2?Math.max(0,Math.min(1,((x-p.x)*dx+(y-p.y)*dy)/l2)):0,px=p.x+dx*t,py=p.y+dy*t,d=Math.hypot(x-px,y-py);
+if(!best||d<best.d)best={d,s:cum+l*t,x:px,y:py,tx:l?dx/l:1,ty:l?dy/l:0};cum+=l;p=q}}return best}
+function pointAt(sv){curves();const T=C.track;let cum=0,last=null;
+for(let k=0;k<T.length-1;k++){const c=C.curves[k];let p=T[k];
+for(let i=1;i<=NS;i++){const q=bz(T[k],c.c1,c.c2,T[k+1],i/NS),dx=q.x-p.x,dy=q.y-p.y,l=Math.hypot(dx,dy);
+if(l&&cum+l>=sv){const t=(sv-cum)/l;return{x:p.x+dx*t,y:p.y+dy*t,tx:dx/l,ty:dy/l}}
+if(l)last={x:q.x,y:q.y,tx:dx/l,ty:dy/l};cum+=l;p=q}}return last}
+const perpRot=b=>r2(((Math.atan2(b.tx,-b.ty)*180/Math.PI)%360+360)%360);   /* line item lies across the riding line */
 /*END*/
 /* numbering: manual numbers are never changed; auto numbers skip numbers used manually */
 function renum(){const used=new Set(C.items.filter(i=>i.manual&&!NONNUM.includes(i.base)).map(i=>i.num)),g={};let n=0,prev=null;
@@ -120,7 +134,6 @@ if(m.length<3){const nx='ABC'[i.grp?m.length:1];h+=`<label>Type of new ${nx} ele
 if(i.grp)h+='<button data-a="ungrp" style="margin-top:6px;width:100%">Remove from combination</button>';return h}
 function rebuild(){const j=C.items.filter(i=>i.num!=='').sort((a,b)=>a.num-b.num||(a.combo||'').localeCompare(b.combo||'')),s=C.items.find(i=>i.base==='start'),f=C.items.find(i=>i.base==='finish');
 const seq=[s,...j,f].filter(Boolean);
-C.items.filter(i=>i.base==='split').forEach(sp=>{let best=-1,bc=1e9;for(let k=1;k<seq.length;k++){const a=seq[k-1],b=seq[k];if(a.grp&&a.grp===b.grp)continue;const c=Math.hypot(a.x-sp.x,a.y-sp.y)+Math.hypot(b.x-sp.x,b.y-sp.y)-Math.hypot(a.x-b.x,a.y-b.y);if(c<bc){bc=c;best=k}}if(best>0)seq.splice(best,0,sp)});
 const nt=seq.map(i=>({x:i.x,y:i.y,id:i.id})),old=C.track;
 if(!C.autoCurves){if(old.length===nt.length&&old.every((p,k)=>p.id===nt[k].id))nt.forEach((p,k)=>{const dx=p.x-old[k].x,dy=p.y-old[k].y,a=C.curves[k],b=C.curves[k-1];if(a&&a.c1){a.c1.x+=dx;a.c1.y+=dy}if(b&&b.c2){b.c2.x+=dx;b.c2.y+=dy}});else C.autoCurves=true}
 C.track=nt}
@@ -159,7 +172,8 @@ function draw(){const a=C.arena;let s=`<defs><pattern id="g1" width="1" height="
 if(D.settings.grid)s+=`<rect width="${a.l}" height="${a.w}" fill="url(#g1)"/><rect width="${a.l}" height="${a.w}" fill="url(#g5)"/>`;
 C.items.forEach(i=>{const o=rot(0,-(i.d/2+.8),i.rot);
 s+=`<g data-id="${i.id}" transform="translate(${i.x} ${i.y}) rotate(${i.rot})" style="cursor:move">${sym(i.base,i.w,i.d)}<rect x="${-i.w/2-.2}" y="${-i.d/2-.2}" width="${i.w+.4}" height="${i.d+.4}" fill="transparent" ${sel===i.id?'data-sel stroke="#2e9e5b" stroke-dasharray=".2 .1" stroke-width=".08"':''}/></g>`;
-if(lab(i))s+=`<text x="${i.x+o[0]}" y="${i.y+o[1]+.35}" text-anchor="middle" font-size="1" font-weight="700" fill="#111" stroke="#fff" stroke-width=".2" paint-order="stroke" pointer-events="none">${lab(i)}</text>`});
+if(lab(i))s+=`<text x="${i.x+o[0]}" y="${i.y+o[1]+.35}" text-anchor="middle" font-size="1" font-weight="700" fill="#111" stroke="#fff" stroke-width=".2" paint-order="stroke" pointer-events="none">${lab(i)}</text>`;
+if(i.base==='split'){const b=along(i.x,i.y);if(b)s+=`<text x="${i.x}" y="${i.y+1.3}" text-anchor="middle" font-size=".6" fill="#8a4600" stroke="#fff" stroke-width=".14" paint-order="stroke" pointer-events="none">at ${b.s.toFixed(1)} m</text>`}});
 {const G={};C.items.forEach(i=>{if(i.grp)(G[i.grp]=G[i.grp]||[]).push(i)});Object.values(G).forEach(m=>{m.sort(byLetter);for(let k=1;k<m.length;k++){const a=m[k-1],b=m[k],g=Math.hypot(b.x-a.x,b.y-a.y)-(a.d+b.d)/2;s+=`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#7a4fb0" stroke-width=".07" stroke-dasharray=".25 .2" pointer-events="none"/>`}})}
 const T=C.track;curves();if(T.length>1){let dd='M'+T[0].x+' '+T[0].y,ch='',lb='';
 T.forEach((p,k)=>{if(!k)return;const q=T[k-1],c=C.curves[k-1],m=bz(q,c.c1,c.c2,p,.5),ia=item(q.id),ib=item(p.id),bb=blen(k-1)-((ia?ia.d:0)+(ib?ib.d:0))/2,sr=Math.max(1,Math.round((bb-3.7)/3.6));dd+=`C${c.c1.x} ${c.c1.y} ${c.c2.x} ${c.c2.y} ${p.x} ${p.y}`;
@@ -204,7 +218,7 @@ svg.oncontextmenu=e=>e.preventDefault();
 /* panels */
 function props(){const i=sel&&item(sel),el=$('#props');if(!i){el.innerHTML='<p style="color:#8a948d">Click an obstacle in the library to add it, then select it to edit. Scroll to zoom; drag empty space to pan.</p>';return}
 const n=(k,l,s)=>`<div><label>${l}</label><input data-k="${k}" type="number" step="${s||.1}" value="${i[k]}"></div>`;
-el.innerHTML=`<b>${i.name}</b>${i.manual?' (manual number)':''}<div class="row">${n('x','X (m)')}${n('y','Y (m)')}${n('w','Width (m)')}${n('d','Depth (m)')}${n('rot','Rotation °',5)}<div><label>Number</label><input data-k="num" type="number" step="1" min="1" value="${i.manual?i.num:''}" placeholder="auto"></div></div><label>Combination</label><select data-k="combo">${['','A','B','C'].map(c=>`<option value="${c}" ${i.combo===c?'selected':''}>${c||'None'}</option>`).join('')}</select>${comboUI(i)}<label>ID</label><code style="font-size:11px">${i.id}</code><div class="row" style="margin-top:8px"><button data-a="dup">Duplicate</button><button data-a="del">Delete</button><button data-a="rot">Rotate 15°</button><button data-a="lib">Add to library</button></div>`}
+el.innerHTML=`<b>${i.name}</b>${i.manual?' (manual number)':''}<div class="row">${n('x','X (m)')}${n('y','Y (m)')}${n('w','Width (m)')}${n('d','Depth (m)')}${n('rot','Rotation °',5)}<div><label>Number</label><input data-k="num" type="number" step="1" min="1" value="${i.manual?i.num:''}" placeholder="auto"></div></div><label>Combination</label><select data-k="combo">${['','A','B','C'].map(c=>`<option value="${c}" ${i.combo===c?'selected':''}>${c||'None'}</option>`).join('')}</select>${comboUI(i)}${i.base==='split'?'<button data-a="onl" style="margin-top:6px;width:100%">Snap onto riding line</button>':''}<label>ID</label><code style="font-size:11px">${i.id}</code><div class="row" style="margin-top:8px"><button data-a="dup">Duplicate</button><button data-a="del">Delete</button><button data-a="rot">Rotate 15°</button><button data-a="lib">Add to library</button></div>`}
 $('#props').onchange=e=>{const i=item(sel),k=e.target.dataset.k;if(!i||!k)return;let v=e.target.value;
 if(k==='combo')i.combo=v;else if(k==='gap')setGap(i,+v);
 else if(k==='type'){const o=D.obstacles.find(x=>x.key===v),p=prevOf(i),g0=p?Math.hypot(i.x-p.x,i.y-p.y)-(p.d+i.d)/2:0;if(o){i.type=o.key;i.base=o.base;i.name=o.name;i.w=o.w;i.d=o.d;if(p)setGap(i,g0)}}
@@ -213,7 +227,7 @@ $('#props').oninput=e=>{if(e.target.id==='cdist'){const g=parseFloat(e.target.va
 function del(){if(!sel)return;C.items=C.items.filter(i=>i.id!==sel);sel=null;changed();props()}
 $('#props').onclick=e=>{const a=e.target.dataset.a,i=item(sel);if(!a||!i)return;
 if(a==='del')del();else if(a==='cp1'||a==='cp2'){const el=$('#cdist');el.value=a==='cp1'?7.3:10.8;el.dispatchEvent(new Event('input',{bubbles:true}))}
-else if(a==='cadd'){const g=parseFloat($('#cdist').value);if(!(g>=.5&&g<=40)){alert('Enter the distance between the two elements in metres (0.5 – 40) before adding.');$('#cdist').focus();return}D.settings.cgap=g;addCombo(i,g)}else if(a==='ungrp'){i.grp='';i.combo='';changed();props()}else if(a==='rot'){i.rot=(i.rot+15)%360;changed();props()}
+else if(a==='cadd'){const g=parseFloat($('#cdist').value);if(!(g>=.5&&g<=40)){alert('Enter the distance between the two elements in metres (0.5 – 40) before adding.');$('#cdist').focus();return}D.settings.cgap=g;addCombo(i,g)}else if(a==='ungrp'){i.grp='';i.combo='';changed();props()}else if(a==='onl'){const b=along(i.x,i.y);if(b){i.x=r2(b.x);i.y=r2(b.y);i.rot=perpRot(b)}changed();props()}else if(a==='rot'){i.rot=(i.rot+15)%360;changed();props()}
 else if(a==='dup'){const c={...i,id:uid(),x:i.x+1,y:i.y+1,manual:false,combo:'',grp:'',num:''};C.items.push(c);sel=c.id;changed();props()}
 else{const n=prompt('Name for the library entry:',i.name);if(n){D.obstacles.push({key:uid(),base:i.base,name:n,w:i.w,d:i.d,std:false});touch('obstacles');libr()}}};
 document.onkeydown=e=>{const k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey,tg=e.target,tx=tg.tagName==='TEXTAREA'||(tg.tagName==='INPUT'&&tg.type!=='number');   /* in text boxes Ctrl+Z keeps its normal typing-undo */
@@ -221,7 +235,9 @@ if(mod&&!tx&&(k==='z'||k==='y')){e.preventDefault();(k==='y'||e.shiftKey)?redo()
 if(/INPUT|TEXTAREA|SELECT/.test(tg.tagName))return;if(e.key==='Delete'||e.key==='Backspace')del();if(e.key==='r'&&sel){item(sel).rot=(item(sel).rot+15)%360;changed();props()}};
 function libr(){$('#lib').innerHTML=D.obstacles.map(o=>`<button class="it" data-k="${o.key}"><svg width="46" height="26" viewBox="${-o.w/2-.2} ${-o.d/2-.2} ${o.w+.4} ${o.d+.4}">${sym(o.base,o.w,o.d)}</svg>${o.name}</button>`).join('')}
 $('#lib').onclick=e=>{const b=e.target.closest('[data-k]');if(!b)return;const o=D.obstacles.find(x=>x.key===b.dataset.k),a=C.arena,
-i={id:uid(),type:o.key,base:o.base,name:o.name,x:sn(Math.min(a.l,Math.max(0,view.x+view.w/2))),y:sn(Math.min(a.w,Math.max(0,view.y+view.h/2))),w:o.w,d:o.d,rot:0,num:'',manual:false,combo:''};C.items.push(i);sel=i.id;changed();props()};
+i={id:uid(),type:o.key,base:o.base,name:o.name,x:sn(Math.min(a.l,Math.max(0,view.x+view.w/2))),y:sn(Math.min(a.w,Math.max(0,view.y+view.h/2))),w:o.w,d:o.d,rot:0,num:'',manual:false,combo:''};if(o.base==='split'&&C.track.length>1){const T0=total(),pos=[0,...C.items.filter(x=>x.base==='split').map(x=>(along(x.x,x.y)||{s:0}).s),T0].sort((a,b)=>a-b);let gi=0;for(let k=1;k<pos.length;k++)if(pos[k]-pos[k-1]>pos[gi+1]-pos[gi])gi=k-1;
+const b=pointAt((pos[gi]+pos[gi+1])/2);if(b){i.x=r2(b.x);i.y=r2(b.y);i.rot=perpRot(b)}}
+C.items.push(i);sel=i.id;changed();props()};
 function stats(){const t=total(),sd=straight(),ta=Math.ceil(t/C.speed*60),k=counts(),ph=phases(),pe=document.getElementById('rl'),sv=pe?pe.getTotalLength()*MPU:0;
 $('#stats').innerHTML=`Obstacles: ${k.obst} · Efforts: ${k.eff}<br>Riding line: ${C.line}${C.autoCurves?' (auto curves)':' (manual curves)'}<br>Straight-line distance: ${sd.toFixed(1)} m<br>Curved distance: ${t.toFixed(1)} m<br>Total course distance: <b>${t.toFixed(1)} m</b><br>Time allowed: <b>${fmt(ta)}</b> at ${C.speed} m/min<br>Time limit: <b>${fmt(ta*2)}</b>${ph.length>1?'<br>'+ph.map((x,i)=>{const s=Math.ceil(x/C.speed*60);return`Phase ${i+1}: ${x.toFixed(1)} m · ${fmt(s)} (limit ${fmt(s*2)})`}).join('<br>'):''}${pe?`<br><small>SVG path check: ${sv.toFixed(2)} m</small>`:''}`}
 function courseUI(){$('#course').innerHTML=`<label>Name</label><input data-c="name" value="${C.name.replace(/"/g,'&quot;')}"><label>Show name</label><input data-c="show" value="${q(C.show)}"><label>Class name</label><input data-c="cls" value="${q(C.cls)}"><label>Heights</label><input data-c="heights" value="${q(C.heights)}"><label>Course designer</label><input data-c="designer" value="${q(C.designer)}"><label>Arena name</label><input data-c="arenaName" value="${q(C.arenaName)}"><label>Description</label><textarea data-c="desc" rows="3">${C.desc.replace(/</g,'&lt;')}</textarea><div class="row"><div><label>Arena length (m)</label><input data-c="l" type="number" min="5" value="${C.arena.l}"></div><div><label>Arena width (m)</label><input data-c="w" type="number" min="5" value="${C.arena.w}"></div></div><label>Speed (m/min)</label><input data-c="speed" type="number" min="1" value="${C.speed}">`}
@@ -254,7 +270,7 @@ if(cs.length)C=D.courses[D.courses.length-1];touch('courses','obstacles','templa
 function q(v){return String(v||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}
 function fmt(s){return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
 function counts(){const nz=C.items.filter(i=>i.num!=='');return{obst:new Set(nz.map(i=>i.num)).size,eff:nz.length}} /* obstacle = numbered fence (a combination is one); effort = every jumped element */
-function phases(){curves();const T=C.track,o=[];let d=0;for(let k=1;k<T.length;k++){d+=blen(k-1);const it=item(T[k].id);if(it&&it.base==='split'&&k<T.length-1){o.push(d);d=0}}o.push(d);return o}
+function phases(){const tot=total(),p=C.items.filter(i=>i.base==='split').map(i=>along(i.x,i.y)).filter(Boolean).map(b=>b.s).sort((a,b)=>a-b),o=[];let prev=0;p.forEach(v=>{o.push(v-prev);prev=v});o.push(tot-prev);return o}
 function infoLines(){const t=total(),k=counts(),ta=Math.ceil(t/C.speed*60),ph=phases(),d=v=>v||'–';
 const L=[['Class: '+d(C.cls),'Heights: '+d(C.heights)],['Course: '+C.name,'Arena: '+d(C.arenaName)+' ('+C.arena.l+'×'+C.arena.w+' m)','Designer: '+d(C.designer)],['Obstacles: '+k.obst,'Efforts: '+k.eff,'Distance: '+t.toFixed(1)+' m','Speed: '+C.speed+' m/min'],['Time allowed: '+fmt(ta),'Time limit: '+fmt(ta*2)]];
 if(ph.length>1)ph.forEach((x,i)=>{const s=Math.ceil(x/C.speed*60);L.push(['Phase '+(i+1)+': '+x.toFixed(1)+' m','allowed '+fmt(s),'limit '+fmt(s*2)])});return L}
