@@ -1,7 +1,7 @@
 /* CourseCraft service worker.
    >>> To release an update: change VERSION below, then re-upload the folder. <<<
    Users' saved courses are NOT touched by updates (they live in the browser's storage, not in this cache). */
-const VERSION = '1.1.1';
+const VERSION = '1.2.0';
 const CACHE = 'coursecraft-' + VERSION;
 const ASSETS = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png'];

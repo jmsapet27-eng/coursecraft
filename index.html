@@ -4,6 +4,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="CourseCraft">
 <title>CourseCraft</title>
 <style>
+button:disabled{opacity:.4;cursor:default}
 #ver{color:#8a948d;font-size:11px;margin-left:6px}
 #upd{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#23272b;border:1px solid #2e9e5b;border-radius:8px;padding:10px 14px;z-index:20;box-shadow:0 4px 18px #0008;display:flex;gap:12px;align-items:center}
 @media print{#upd{display:none}}
@@ -31,6 +32,7 @@ input,select,textarea{width:100%;background:#1d2023;color:#e8ece9;border:1px sol
 <div id="ph"></div>
 <div id="tb">
 <select id="csel" aria-label="Course"></select><button id="bnew">New</button><button id="bren">Rename</button><button id="bdupc">Duplicate</button><button id="bdelc">Delete</button><span class="sep"></span>
+<button id="bundo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button><button id="bredo" title="Redo (Ctrl+Y / Ctrl+Shift+Z)" disabled>↷ Redo</button><span class="sep"></span>
 <button id="tsnap">Snap</button><button id="tgrid">Grid</button><button id="bfit">Fit</button><button id="ttrack">Edit track</button><button id="breb">Auto track</button><select id="line" aria-label="Riding line"><option value="tight">Tight line</option><option value="average">Average line</option><option value="wide">Wide line</option></select><button id="bcurv">Auto curves</button><span class="sep"></span>
 <select id="tpl" aria-label="Arena template"><option value="">Arena templates</option></select><button id="btpl">Save template</button><span class="sep"></span>
 <button id="bimp">Import JSON</button><button id="bexp">Export JSON</button><button id="bpng">PNG</button><button id="bprint">Print / PDF</button><input id="fi" type="file" accept=".json" hidden><span id="st" class="warn">Starting…</span><span id="ver"></span></div>
@@ -124,7 +126,16 @@ function changed(){tidy();renum();if(C.autoTrack)rebuild();draw();stats();touch(
 /* storage: automatic and internal (no folder needed). Only USER data is stored; built-in obstacles come from the app code,
    so app updates never overwrite user data. */
 const KEY='coursecraft.data.v1',st=(t,c)=>{$('#st').textContent=t;$('#st').className=c||''};
-function touch(){st('Saving…','warn');clearTimeout(timer);timer=setTimeout(flush,400)}
+/* undo / redo: one snapshot of the current course per edit (a whole drag = one step). Per-course history, kept while the app is open. */
+const HS={},HMAX=100,snap=()=>JSON.stringify(C),H=()=>HS[C.id]||(HS[C.id]={u:[],r:[],last:null});
+function hbtn(){const h=H();$('#bundo').disabled=!h.u.length;$('#bredo').disabled=!h.r.length}
+function record(){const h=H(),n=snap();if(h.last===null){h.last=n;return}if(n===h.last)return;h.u.push(h.last);if(h.u.length>HMAX)h.u.shift();h.r.length=0;h.last=n;hbtn()}
+function baseline(){H().last=snap();hbtn()}
+function restore(t){drag=null;const i=D.courses.indexOf(C);C=D.courses[i]=norm(JSON.parse(t));if(sel&&!item(sel))sel=null;
+$('#line').value=C.line;csel();courseUI();props();draw();stats()}
+function undo(){record();const h=H();if(!h.u.length)return;h.r.push(h.last);restore(h.u.pop());h.last=snap();touch();hbtn()}
+function redo(){const h=H();if(!h.r.length)return;h.u.push(h.last);restore(h.r.pop());h.last=snap();touch();hbtn()}
+function touch(){record();st('Saving…','warn');clearTimeout(timer);timer=setTimeout(flush,400)}
 function flush(){clearTimeout(timer);try{const old=localStorage.getItem(KEY);
 const out=JSON.stringify({v:1,current:C&&C.id,courses:D.courses,obstacles:D.obstacles.filter(o=>!o.std),settings:D.settings,templates:D.templates});
 if(old&&old!==out)localStorage.setItem(KEY+'.bak',old);localStorage.setItem(KEY,out);st('Saved automatically','ok')}
@@ -201,7 +212,9 @@ $('#props').onclick=e=>{const a=e.target.dataset.a,i=item(sel);if(!a||!i)return;
 if(a==='del')del();else if(a==='c1'||a==='c2')addCombo(i,a==='c1'?1:2);else if(a==='ungrp'){i.grp='';i.combo='';changed();props()}else if(a==='rot'){i.rot=(i.rot+15)%360;changed();props()}
 else if(a==='dup'){const c={...i,id:uid(),x:i.x+1,y:i.y+1,manual:false,combo:'',grp:'',num:''};C.items.push(c);sel=c.id;changed();props()}
 else{const n=prompt('Name for the library entry:',i.name);if(n){D.obstacles.push({key:uid(),base:i.base,name:n,w:i.w,d:i.d,std:false});touch('obstacles');libr()}}};
-document.onkeydown=e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(e.key==='Delete'||e.key==='Backspace')del();if(e.key==='r'&&sel){item(sel).rot=(item(sel).rot+15)%360;changed();props()}};
+document.onkeydown=e=>{const k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey,tg=e.target,tx=tg.tagName==='TEXTAREA'||(tg.tagName==='INPUT'&&tg.type!=='number');   /* in text boxes Ctrl+Z keeps its normal typing-undo */
+if(mod&&!tx&&(k==='z'||k==='y')){e.preventDefault();(k==='y'||e.shiftKey)?redo():undo();return}
+if(/INPUT|TEXTAREA|SELECT/.test(tg.tagName))return;if(e.key==='Delete'||e.key==='Backspace')del();if(e.key==='r'&&sel){item(sel).rot=(item(sel).rot+15)%360;changed();props()}};
 function libr(){$('#lib').innerHTML=D.obstacles.map(o=>`<button class="it" data-k="${o.key}"><svg width="46" height="26" viewBox="${-o.w/2-.2} ${-o.d/2-.2} ${o.w+.4} ${o.d+.4}">${sym(o.base,o.w,o.d)}</svg>${o.name}</button>`).join('')}
 $('#lib').onclick=e=>{const b=e.target.closest('[data-k]');if(!b)return;const o=D.obstacles.find(x=>x.key===b.dataset.k),a=C.arena,
 i={id:uid(),type:o.key,base:o.base,name:o.name,x:sn(Math.min(a.l,Math.max(0,view.x+view.w/2))),y:sn(Math.min(a.w,Math.max(0,view.y+view.h/2))),w:o.w,d:o.d,rot:0,num:'',manual:false,combo:''};C.items.push(i);sel=i.id;changed();props()};
@@ -213,7 +226,7 @@ if(k==='name'){C.name=v.trim()||C.name;csel()}else if(k==='desc')C.desc=v;else i
 touch('courses');draw();stats();courseUI()};
 const csel=()=>{$('#csel').innerHTML=D.courses.map(c=>`<option value="${c.id}" ${c===C?'selected':''}>${c.name.replace(/</g,'&lt;')}</option>`).join('')};
 const tpls=()=>{$('#tpl').innerHTML='<option value="">Arena templates</option>'+D.templates.map(t=>`<option value="${t.id}">${t.name} (${t.l}×${t.w} m)</option>`).join('')};
-function ui(){sel=null;tidy();renum();if(C.autoTrack)rebuild();$('#line').value=C.line;csel();tpls();libr();courseUI();props();$('#tsnap').classList.toggle('on',D.settings.snap);$('#tgrid').classList.toggle('on',D.settings.grid);$('#ttrack').classList.toggle('on',trackMode);fit();draw();stats()}
+function ui(){sel=null;tidy();renum();if(C.autoTrack)rebuild();$('#line').value=C.line;csel();tpls();libr();courseUI();props();$('#tsnap').classList.toggle('on',D.settings.snap);$('#tgrid').classList.toggle('on',D.settings.grid);$('#ttrack').classList.toggle('on',trackMode);fit();draw();stats();baseline()}
 /* toolbar */
 $('#csel').onchange=e=>{C=D.courses.find(c=>c.id===e.target.value);ui();touch()};
 $('#bnew').onclick=()=>{const n=prompt('Course name:','New course');if(n){C=newCourse(n);D.courses.push(C);touch('courses');ui()}};
@@ -221,7 +234,7 @@ $('#bren').onclick=()=>{const n=prompt('Rename course:',C.name);if(n){C.name=n;t
 $('#bdupc').onclick=()=>{C=norm(JSON.parse(JSON.stringify({...C,id:'',name:C.name+' (copy)'})));D.courses.push(C);touch('courses');ui()};
 $('#bdelc').onclick=()=>{if(!confirm('Delete course "'+C.name+'"? This cannot be undone.'))return;D.courses=D.courses.filter(c=>c!==C);if(!D.courses.length)D.courses.push(newCourse('New course'));C=D.courses[0];touch('courses');ui()};
 $('#tsnap').onclick=()=>{D.settings.snap=!D.settings.snap;touch('settings');ui()};$('#tgrid').onclick=()=>{D.settings.grid=!D.settings.grid;touch('settings');ui()};
-$('#bfit').onclick=fit;$('#ttrack').onclick=()=>{trackMode=!trackMode;$('#ttrack').classList.toggle('on',trackMode);draw()};
+$('#bundo').onclick=undo;$('#bredo').onclick=redo;$('#bfit').onclick=fit;$('#ttrack').onclick=()=>{trackMode=!trackMode;$('#ttrack').classList.toggle('on',trackMode);draw()};
 $('#line').onchange=e=>{if(!C.autoCurves&&!confirm('Replace your manual curve adjustments with automatic curves?')){e.target.value=C.line;return}C.line=e.target.value;C.autoCurves=true;draw();stats();touch('courses')};
 $('#bcurv').onclick=()=>{C.autoCurves=true;draw();stats();touch('courses')};
 $('#breb').onclick=()=>{C.autoTrack=true;changed()};
