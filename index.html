@@ -24,13 +24,14 @@ input,select,textarea{width:100%;background:#1d2023;color:#e8ece9;border:1px sol
 .row{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 #st{margin-left:auto;padding:2px 10px;border-radius:10px;background:#33383d}.ok{color:#7ddb9f}.warn{color:#f0c36a}.err{color:#ff8a80}
 #ov{position:fixed;inset:0;background:#000c;display:flex;align-items:center;justify-content:center;z-index:9}#ov div{background:#23272b;padding:24px;border-radius:8px;max-width:440px}
+[hidden]{display:none!important}
 #stats{background:#1d2023;padding:8px;border-radius:4px;margin-top:8px;line-height:1.7}#ph{display:none}
 @media print{@page{size:landscape;margin:10mm}body{background:#fff;color:#000;height:auto;display:block}#tb,aside,#ov{display:none}#ph{display:block;margin-bottom:6px}#main{display:block}#cv{height:170mm}}
 </style></head><body>
 <div id="ph"></div>
 <div id="tb">
 <select id="csel" aria-label="Course"></select><button id="bnew">New</button><button id="bren">Rename</button><button id="bdupc">Duplicate</button><button id="bdelc">Delete</button><span class="sep"></span>
-<button id="tsnap">Snap</button><button id="tgrid">Grid</button><button id="bfit">Fit</button><button id="ttrack">Edit track</button><button id="breb">Auto track</button><span class="sep"></span>
+<button id="tsnap">Snap</button><button id="tgrid">Grid</button><button id="bfit">Fit</button><button id="ttrack">Edit track</button><button id="breb">Auto track</button><select id="line" aria-label="Riding line"><option value="tight">Tight line</option><option value="average">Average line</option><option value="wide">Wide line</option></select><button id="bcurv">Auto curves</button><span class="sep"></span>
 <select id="tpl" aria-label="Arena template"><option value="">Arena templates</option></select><button id="btpl">Save template</button><span class="sep"></span>
 <button id="bimp">Import JSON</button><button id="bexp">Export JSON</button><button id="bpng">PNG</button><button id="bprint">Print / PDF</button><input id="fi" type="file" accept=".json" hidden><span id="st" class="warn">Starting…</span><span id="ver"></span></div>
 <div id="main"><aside><h3>Obstacles</h3><div id="lib"></div></aside><div id="cv"><svg id="svg"></svg></div>
@@ -39,8 +40,8 @@ input,select,textarea{width:100%;background:#1d2023;color:#e8ece9;border:1px sol
 const $=s=>document.querySelector(s),uid=()=>Math.random().toString(36).slice(2,10),svg=$('#svg');
 const R=(x,y,w,h,f)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}" stroke="#222" stroke-width=".05"/>`;
 const L=(a,b,c,d,col,sw)=>`<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="${col}" stroke-width="${sw}"/>`;
-const STD=[['vertical','Vertical',3.5,.3],['oxer','Oxer',3.5,1.2],['triple','Triple bar',3.5,1.8],['wall','Wall',3.5,.4],['liverpool','Liverpool',3.5,1.6],['water','Water jump',3.5,3.5],['plank','Plank',3.5,.3],['brush','Brush fence',3.5,.5],['ground','Ground poles',3,.9],['cavaletti','Cavaletti',3,.6],['cross','Cross poles',3.5,.8],['start','Start marker',1.2,1.2],['finish','Finish marker',1.2,1.2]].map(a=>({key:a[0],base:a[0],name:a[1],w:a[2],d:a[3],std:true}));
-const NONNUM=['start','finish','ground','cavaletti'],FILES={courses:'courses.json',obstacles:'obstacles.json',settings:'settings.json',templates:'arena_templates.json'};
+const STD=[['vertical','Vertical',3.5,.3],['oxer','Oxer',3.5,1.2],['triple','Triple bar',3.5,1.8],['wall','Wall',3.5,.4],['liverpool','Liverpool',3.5,1.6],['water','Water jump',3.5,3.5],['plank','Plank',3.5,.3],['brush','Brush fence',3.5,.5],['ground','Ground poles',3,.9],['cavaletti','Cavaletti',3,.6],['cross','Cross poles',3.5,.8],['start','Start line',4,.6],['finish','Finish line',4,.6],['split','Split line',4,.6],['ingate','In gate',3,.4],['outgate','Out gate',3,.4],['jury','Judges\' box',3,2]].map(a=>({key:a[0],base:a[0],name:a[1],w:a[2],d:a[3],std:true}));
+const LINES=['start','finish','split'],NONNUM=['start','finish','ground','cavaletti','ingate','outgate','jury','split'],FILES={courses:'courses.json',obstacles:'obstacles.json',settings:'settings.json',templates:'arena_templates.json'};
 function sym(b,w,d){const h=w/2,e=d/2,p=(x,y)=>`<circle cx="${x}" cy="${y}" r=".14" fill="#444"/>`;
 switch(b){
 case'vertical':return R(-h,-.08,w/3,.16,'#c0392b')+R(-h+w/3,-.08,w/3,.16,'#fff')+R(h-w/3,-.08,w/3,.16,'#c0392b')+p(-h,0)+p(h,0);
@@ -54,52 +55,79 @@ case'brush':{let s=R(-h,-e,w,d,'#3b8b3b');for(let i=0;i<14;i++)s+=`<circle cx="$
 case'ground':return[-e,0,e].map(y=>R(-h,y-.06,w,.12,'#6b4a2b')).join('');
 case'cavaletti':return R(-h,-e,w,.1,'#6b4a2b')+R(-h,e-.1,w,.1,'#6b4a2b')+R(-h,-e,.25,d,'#a47148')+R(h-.25,-e,.25,d,'#a47148');
 case'cross':return L(-h,-e,h,e,'#c0392b',.14)+L(-h,e,h,-e,'#d8d8d8',.14)+p(-h,0)+p(h,0);
-case'start':return `<circle r="${h}" fill="#2e9e5b" stroke="#145" stroke-width=".06"/><text y=".3" text-anchor="middle" font-size=".9" font-weight="700" fill="#fff">S</text>`;
-default:return `<circle r="${h}" fill="#222" stroke="#000" stroke-width=".06"/><text y=".3" text-anchor="middle" font-size=".9" font-weight="700" fill="#fff">F</text>`}}
+case'start':case'finish':case'split':{const c=b==='start'?'#1f7a45':b==='split'?'#b05a00':'#222';return L(-h,0,h,0,c,.1)+`<circle cx="${-h}" r=".25" fill="#fff" stroke="#222" stroke-width=".07"/><circle cx="${h}" r=".25" fill="#c0392b" stroke="#222" stroke-width=".07"/><text y="-.45" text-anchor="middle" font-size=".6" font-weight="700" fill="${c}">${b==='start'?'START':b==='split'?'SPLIT':'FINISH'}</text>`}
+case'ingate':case'outgate':return L(-h,0,h,0,'#999',.05)+L(-h,0,-h*.3,-1.2,'#8b5a2b',.1)+L(h,0,h*.3,-1.2,'#8b5a2b',.1)+p(-h,0)+p(h,0)+`<text y=".9" text-anchor="middle" font-size=".7" font-weight="700" fill="#333">${b==='ingate'?'IN':'OUT'}</text>`;
+default:return R(-h,-e,w,d,'#d9cfae')+R(-h,-e,w,.35,'#8a6d3b')+`<text y=".3" text-anchor="middle" font-size=".7" font-weight="700" fill="#333">JURY</text>`}}
 let D={courses:[],obstacles:[],settings:{snap:true,grid:true,speed:350},templates:[]},C,sel=null,dir=null,view={x:-3,y:-3,w:66,h:46},trackMode=false,drag=null,dirty=new Set(),timer;
-const norm=c=>({id:c.id||uid(),name:c.name||'Untitled course',desc:c.desc||'',arena:{l:+(c.arena&&c.arena.l)||60,w:+(c.arena&&c.arena.w)||40},speed:+c.speed||350,autoTrack:c.autoTrack!==false,track:Array.isArray(c.track)?c.track:[],items:Array.isArray(c.items)?c.items:[]});
+const norm=c=>({id:c.id||uid(),name:c.name||'Untitled course',desc:c.desc||'',arena:{l:+(c.arena&&c.arena.l)||60,w:+(c.arena&&c.arena.w)||40},speed:+c.speed||350,autoTrack:c.autoTrack!==false,line:['tight','average','wide'].includes(c.line)?c.line:'average',autoCurves:c.autoCurves!==false,show:c.show||'',cls:c.cls||'',heights:c.heights||'',designer:c.designer||'',arenaName:c.arenaName||'',curves:Array.isArray(c.curves)?c.curves:[],track:Array.isArray(c.track)?c.track:[],items:Array.isArray(c.items)?c.items:[]});
 const newCourse=n=>norm({name:n,speed:D.settings.speed});
 const item=id=>C.items.find(i=>i.id===id),sn=v=>D.settings.snap?Math.round(v*2)/2:Math.round(v*100)/100;
 const rot=(x,y,a)=>{a*=Math.PI/180;return[x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a)]};
 const lab=i=>i.num!==''?i.num+(i.combo||''):'',dl=(b,n)=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),999)};
-/* riding line: smooth cubic-Bezier path through every track point.
-   - Each obstacle is crossed straight through its centre, perpendicular to its face.
-   - The crossing direction is chosen from the direction of travel (never backwards).
-   - Handle length scales with the segment length, so short segments can't produce kinks/loops,
-     and long "turn-back" segments get wider, natural-looking swings. */
+/*CURVES*/
+const MPU=1,NS=100,LINEF={tight:.2,average:.33,wide:.5}; /* MPU = metres per SVG unit: the arena viewBox is already in metres */
+const bz=(P,a,b,Q,t)=>{const u=1-t,c0=u*u*u,c1=3*u*u*t,c2=3*u*t*t,c3=t*t*t;return{x:c0*P.x+c1*a.x+c2*b.x+c3*Q.x,y:c0*P.y+c1*a.y+c2*b.y+c3*Q.y}};
+/* RIDING LINE (corrected)
+   - every numbered fence / start / finish / split is crossed straight through its centre, square to its face
+   - the crossing direction follows the direction of travel (bisector of the legs in and out), so the line can never go through a jump backwards
+   - handle length scales with the leg length (and the Tight/Average/Wide setting), so close fences never give kinks or tiny loops,
+     while legs that must turn back get a wide, natural swing */
 const unit=(x,y)=>{const l=Math.hypot(x,y);return l>1e-9?[x/l,y/l]:[0,0]};
-function tangents(T){return T.map((p,k)=>{const a=T[k-1],b=T[k+1];
-const din=a?unit(p.x-a.x,p.y-a.y):[0,0],dout=b?unit(b.x-p.x,b.y-p.y):[0,0];
-let c=[din[0]+dout[0],din[1]+dout[1]];
-if(Math.hypot(c[0],c[1])<.3)c=dout[0]||dout[1]?dout:din;   /* near U-turn: trust the outgoing leg */
-c=unit(c[0],c[1]);
-const it=C.items.find(i=>i.base!=='start'&&i.base!=='finish'&&Math.hypot(i.x-p.x,i.y-p.y)<.05);
-if(it){let n=rot(0,1,it.rot);if(n[0]*c[0]+n[1]*c[1]<0)n=[-n[0],-n[1]];return n}   /* jump normal, facing travel direction */
-return c[0]||c[1]?c:[1,0]})}
-function curve(){const T=C.track,tg=tangents(T),segs=[];
-for(let k=1;k<T.length;k++){const p=T[k-1],q=T[k],d=Math.hypot(q.x-p.x,q.y-p.y);if(d<1e-6)continue;
-const u=[(q.x-p.x)/d,(q.y-p.y)/d],t0=tg[k-1],t1=tg[k],
-cs=((t0[0]*u[0]+t0[1]*u[1])+(t1[0]*u[0]+t1[1]*u[1]))/2,h=d*(.3+.3*(1-cs)/2);
-const b=[[p.x,p.y],[p.x+t0[0]*h,p.y+t0[1]*h],[q.x-t1[0]*h,q.y-t1[1]*h],[q.x,q.y]];
-let len=0,pr=b[0];for(let i=1;i<=24;i++){const m=bez(b,i/24);len+=Math.hypot(m[0]-pr[0],m[1]-pr[1]);pr=m}
-segs.push({b,len})}return segs}
-function bez(b,t){const m=1-t,a=m*m*m,c=3*m*m*t,e=3*m*t*t,f=t*t*t;return[a*b[0][0]+c*b[1][0]+e*b[2][0]+f*b[3][0],a*b[0][1]+c*b[1][1]+e*b[2][1]+f*b[3][1]]}
-const total=()=>C.track.length>1?curve().reduce((s,g)=>s+g.len,0):0;
+function tan(k){const T=C.track,p=T[k],a=T[k-1],b=T[k+1],din=a?unit(p.x-a.x,p.y-a.y):[0,0],dout=b?unit(b.x-p.x,b.y-p.y):[0,0];
+let c=[din[0]+dout[0],din[1]+dout[1]];if(Math.hypot(c[0],c[1])<.3)c=(dout[0]||dout[1])?dout:din;c=unit(c[0],c[1]);
+const it=p.id&&item(p.id);
+if(it){let n=rot(0,1,it.rot);if(n[0]*c[0]+n[1]*c[1]<0)n=[-n[0],-n[1]];return{x:n[0],y:n[1]}}
+return(c[0]||c[1])?{x:c[0],y:c[1]}:{x:1,y:0}}
+function auto(k){const T=C.track,P=T[k],Q=T[k+1],a=tan(k),b=tan(k+1),L=Math.hypot(Q.x-P.x,Q.y-P.y);
+if(L<1e-6)return{c1:{x:P.x,y:P.y},c2:{x:Q.x,y:Q.y}};
+const ux=(Q.x-P.x)/L,uy=(Q.y-P.y)/L,cs=((a.x*ux+a.y*uy)+(b.x*ux+b.y*uy))/2,h=L*(.3+.3*(1-cs)/2)*(LINEF[C.line]/.33);
+return{c1:{x:P.x+a.x*h,y:P.y+a.y*h},c2:{x:Q.x-b.x*h,y:Q.y-b.y*h}}}
+function curves(){const n=Math.max(C.track.length-1,0);C.curves.length=n;for(let k=0;k<n;k++)if(C.autoCurves||!C.curves[k]||!C.curves[k].c1)C.curves[k]=auto(k)}
+function blen(k){const P=C.track[k],Q=C.track[k+1],c=C.curves[k];let s=0,p=P;for(let i=1;i<=NS;i++){const q=bz(P,c.c1,c.c2,Q,i/NS);s+=Math.hypot(q.x-p.x,q.y-p.y);p=q}return s*MPU}
+const total=()=>{curves();let s=0;for(let k=0;k<C.track.length-1;k++)s+=blen(k);return s};
+const straight=()=>C.track.reduce((s,p,k)=>k?s+Math.hypot(p.x-C.track[k-1].x,p.y-C.track[k-1].y)*MPU:0,0);
+/*END*/
 /* numbering: manual numbers are never changed; auto numbers skip numbers used manually */
-function renum(){const used=new Set(C.items.filter(i=>i.manual&&!NONNUM.includes(i.base)).map(i=>i.num));let n=0,prev=null;
+function renum(){const used=new Set(C.items.filter(i=>i.manual&&!NONNUM.includes(i.base)).map(i=>i.num)),g={};let n=0,prev=null;
+C.items.forEach(i=>{if(i.manual&&i.grp&&!NONNUM.includes(i.base))g[i.grp]=i.num});
 C.items.forEach(i=>{if(NONNUM.includes(i.base)){i.num='';return}
-if(!i.manual){if(i.combo&&i.combo!=='A'&&prev&&prev.num!=='')i.num=prev.num;else{do n++;while(used.has(n));i.num=n}}prev=i})}
+if(!i.manual){if(i.grp&&g[i.grp]!==undefined)i.num=g[i.grp];else if(!i.grp&&i.combo&&i.combo!=='A'&&prev&&prev.num!=='')i.num=prev.num;else{do n++;while(used.has(n));i.num=n}}
+if(i.grp&&g[i.grp]===undefined)g[i.grp]=i.num;prev=i})}
+/* combinations: items sharing a grp id share one number and are lettered A, B, C */
+const byLetter=(a,b)=>(a.combo||'').localeCompare(b.combo||'')||C.items.indexOf(a)-C.items.indexOf(b);
+function tidy(){const G={};C.items.forEach(i=>{if(i.grp)(G[i.grp]=G[i.grp]||[]).push(i)});
+for(const k in G){const m=G[k].sort(byLetter);if(m.length<2)m.forEach(i=>{i.grp='';i.combo=''});else m.forEach((i,j)=>i.combo='ABC'[j]||'C')}}
+const r2=v=>Math.round(v*100)/100,JT=()=>D.obstacles.filter(o=>!['start','finish','split','ingate','outgate','jury'].includes(o.base));
+function prevOf(i){return i.grp&&i.combo>'A'?C.items.find(x=>x.grp===i.grp&&x.combo===String.fromCharCode(i.combo.charCodeAt(0)-1)):null}
+function setGap(i,v){const p=prevOf(i);if(!p)return;const dx=i.x-p.x,dy=i.y-p.y,m=Math.hypot(dx,dy)||1,o=Math.max(0,v)+(p.d+i.d)/2;i.x=r2(p.x+dx/m*o);i.y=r2(p.y+dy/m*o)}
+function addCombo(i,st){const m=i.grp?C.items.filter(x=>x.grp===i.grp).sort(byLetter):[i],last=m[m.length-1];
+if(m.length>=3){alert('A combination can have up to three elements (A, B, C).');return}
+const gap=st===1?7.3:10.8,T=C.track,k=T.findIndex(p=>p.id===last.id),n=rot(0,1,last.rot);let sg=1,ref=null;
+for(let j=k+1;k>=0&&j<T.length;j++)if(!m.some(x=>x.id===T[j].id)){ref=T[j];break}
+if(ref)sg=n[0]*(ref.x-last.x)+n[1]*(ref.y-last.y)<0?-1:1;else if(k>0){const q=T[k-1];sg=n[0]*(q.x-last.x)+n[1]*(q.y-last.y)>0?-1:1}
+const ct=$('#ctype'),o=ct&&ct.value!=='same'?D.obstacles.find(x=>x.key===ct.value):null,g=i.grp||uid();if(!i.grp){i.grp=g;i.combo='A'}
+const b={...last,id:uid(),grp:g,combo:'ABC'[m.length],manual:false,num:''};if(o){b.type=o.key;b.base=o.base;b.name=o.name;b.w=o.w;b.d=o.d}
+const off=gap+(last.d+b.d)/2;b.x=r2(last.x+n[0]*sg*off);b.y=r2(last.y+n[1]*sg*off);
+C.items.push(b);sel=b.id;changed();props()}
+function comboUI(i){if(NONNUM.includes(i.base))return'';const m=i.grp?C.items.filter(x=>x.grp===i.grp):[],opts=JT().map(o=>`<option value="${o.key}" ${i.type===o.key?'selected':''}>${o.name}</option>`).join('');
+let h=`<label>Obstacle type</label><select data-k="type">${opts}</select>`;const p=prevOf(i);
+if(p){const g=Math.hypot(i.x-p.x,i.y-p.y)-(p.d+i.d)/2;h+=`<label>Distance from ${p.combo}, base to base (m) ≈ ${Math.max(1,Math.round((g-3.7)/3.6))} stride(s)</label><input data-k="gap" type="number" step="0.1" value="${g.toFixed(2)}">`}
+if(m.length<3){const nx='ABC'[i.grp?m.length:1];h+=`<label>Type of new ${nx} element</label><select id="ctype"><option value="same">Same as ${i.grp?'previous':'this'} jump</option>${JT().map(o=>`<option value="${o.key}">${o.name}</option>`).join('')}</select><div class="row" style="margin-top:6px"><button data-a="c1">+ ${nx} (1 stride)</button><button data-a="c2">+ ${nx} (2 stride)</button></div>`}
+if(i.grp)h+='<button data-a="ungrp" style="margin-top:6px;width:100%">Remove from combination</button>';return h}
 function rebuild(){const j=C.items.filter(i=>i.num!=='').sort((a,b)=>a.num-b.num||(a.combo||'').localeCompare(b.combo||'')),s=C.items.find(i=>i.base==='start'),f=C.items.find(i=>i.base==='finish');
-C.track=[s,...j,f].filter(Boolean).map(i=>({x:i.x,y:i.y}))}
-function changed(){renum();if(C.autoTrack)rebuild();draw();stats();touch('courses')}
-/* storage: automatic, internal (no folder needed). Only USER data is stored; built-in obstacles
-   come from the app code, so app updates never overwrite or clutter user data. */
+const seq=[s,...j,f].filter(Boolean);
+C.items.filter(i=>i.base==='split').forEach(sp=>{let best=-1,bc=1e9;for(let k=1;k<seq.length;k++){const a=seq[k-1],b=seq[k];if(a.grp&&a.grp===b.grp)continue;const c=Math.hypot(a.x-sp.x,a.y-sp.y)+Math.hypot(b.x-sp.x,b.y-sp.y)-Math.hypot(a.x-b.x,a.y-b.y);if(c<bc){bc=c;best=k}}if(best>0)seq.splice(best,0,sp)});
+const nt=seq.map(i=>({x:i.x,y:i.y,id:i.id})),old=C.track;
+if(!C.autoCurves){if(old.length===nt.length&&old.every((p,k)=>p.id===nt[k].id))nt.forEach((p,k)=>{const dx=p.x-old[k].x,dy=p.y-old[k].y,a=C.curves[k],b=C.curves[k-1];if(a&&a.c1){a.c1.x+=dx;a.c1.y+=dy}if(b&&b.c2){b.c2.x+=dx;b.c2.y+=dy}});else C.autoCurves=true}
+C.track=nt}
+function changed(){tidy();renum();if(C.autoTrack)rebuild();draw();stats();touch('courses')}
+/* storage: automatic and internal (no folder needed). Only USER data is stored; built-in obstacles come from the app code,
+   so app updates never overwrite user data. */
 const KEY='coursecraft.data.v1',st=(t,c)=>{$('#st').textContent=t;$('#st').className=c||''};
 function touch(){st('Saving…','warn');clearTimeout(timer);timer=setTimeout(flush,400)}
 function flush(){clearTimeout(timer);try{const old=localStorage.getItem(KEY);
 const out=JSON.stringify({v:1,current:C&&C.id,courses:D.courses,obstacles:D.obstacles.filter(o=>!o.std),settings:D.settings,templates:D.templates});
-if(old&&old!==out)localStorage.setItem(KEY+'.bak',old);   /* one-step backup */
-localStorage.setItem(KEY,out);st('Saved automatically','ok')}
+if(old&&old!==out)localStorage.setItem(KEY+'.bak',old);localStorage.setItem(KEY,out);st('Saved automatically','ok')}
 catch(e){st('Cannot save here ('+e.name+') — use Export JSON','err')}}
 function load(){let o=null;
 try{const t=localStorage.getItem(KEY);if(t){try{o=JSON.parse(t)}catch(e){localStorage.setItem(KEY+'.corrupt',t);o=null}}}catch(e){st('Storage unavailable — use Export JSON','err')}
@@ -107,6 +135,7 @@ const cu=o&&Array.isArray(o.obstacles)?o.obstacles.filter(x=>x&&!x.std&&!STD.som
 D.obstacles=[...STD,...cu];
 if(o){D.courses=(Array.isArray(o.courses)?o.courses:[]).map(norm);D.templates=Array.isArray(o.templates)?o.templates:[];
 if(o.settings&&typeof o.settings==='object')Object.assign(D.settings,o.settings)}
+D.courses.forEach(c=>c.items.forEach(i=>{if(LINES.includes(i.base)&&i.w<=1.3&&i.d<=1.3){i.w=4;i.d=.6}}));   /* old round start/finish markers -> lines */
 if(!D.courses.length)D.courses.push(newCourse('My first course'));
 C=D.courses.find(c=>c.id===(o&&o.current))||D.courses[0];ui();
 if(!$('#st').className.includes('err'))st('Saved automatically','ok');
@@ -118,53 +147,73 @@ if(D.settings.grid)s+=`<rect width="${a.l}" height="${a.w}" fill="url(#g1)"/><re
 C.items.forEach(i=>{const o=rot(0,-(i.d/2+.8),i.rot);
 s+=`<g data-id="${i.id}" transform="translate(${i.x} ${i.y}) rotate(${i.rot})" style="cursor:move">${sym(i.base,i.w,i.d)}<rect x="${-i.w/2-.2}" y="${-i.d/2-.2}" width="${i.w+.4}" height="${i.d+.4}" fill="transparent" ${sel===i.id?'data-sel stroke="#2e9e5b" stroke-dasharray=".2 .1" stroke-width=".08"':''}/></g>`;
 if(lab(i))s+=`<text x="${i.x+o[0]}" y="${i.y+o[1]+.35}" text-anchor="middle" font-size="1" font-weight="700" fill="#111" stroke="#fff" stroke-width=".2" paint-order="stroke" pointer-events="none">${lab(i)}</text>`});
-const T=C.track;if(T.length>1){const sg=curve();
-s+=`<polyline points="${T.map(p=>p.x+','+p.y).join(' ')}" fill="none" stroke="#9aa39d" stroke-width=".05" stroke-dasharray=".4 .3" pointer-events="none"/>`;
-if(sg.length){s+=`<path d="M${sg[0].b[0][0]} ${sg[0].b[0][1]}${sg.map(g=>`C${g.b[1][0]} ${g.b[1][1]} ${g.b[2][0]} ${g.b[2][1]} ${g.b[3][0]} ${g.b[3][1]}`).join('')}" fill="none" stroke="#2e9e5b" stroke-width=".14" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>`;
-sg.forEach(g=>{const m=bez(g.b,.5);s+=`<text x="${m[0]}" y="${m[1]}" text-anchor="middle" font-size=".7" fill="#145" stroke="#fff" stroke-width=".15" paint-order="stroke" pointer-events="none">${g.len.toFixed(1)} m</text>`})}}
-if(trackMode)T.forEach((p,k)=>s+=`<circle data-tp="${k}" cx="${p.x}" cy="${p.y}" r=".4" fill="#2e9e5b" stroke="#fff" stroke-width=".1" style="cursor:grab"/>`);
+{const G={};C.items.forEach(i=>{if(i.grp)(G[i.grp]=G[i.grp]||[]).push(i)});Object.values(G).forEach(m=>{m.sort(byLetter);for(let k=1;k<m.length;k++){const a=m[k-1],b=m[k],g=Math.hypot(b.x-a.x,b.y-a.y)-(a.d+b.d)/2;s+=`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#7a4fb0" stroke-width=".07" stroke-dasharray=".25 .2" pointer-events="none"/><text x="${(a.x+b.x)/2+.5}" y="${(a.y+b.y)/2}" font-size=".6" fill="#5a3a90" stroke="#fff" stroke-width=".12" paint-order="stroke" pointer-events="none">${g.toFixed(1)} m</text>`}})}
+const T=C.track;curves();if(T.length>1){let dd='M'+T[0].x+' '+T[0].y,ch='',lb='';
+T.forEach((p,k)=>{if(!k)return;const q=T[k-1],c=C.curves[k-1],m=bz(q,c.c1,c.c2,p,.5),ia=item(q.id),ib=item(p.id),bb=blen(k-1)-((ia?ia.d:0)+(ib?ib.d:0))/2,sr=Math.max(1,Math.round((bb-3.7)/3.6));dd+=`C${c.c1.x} ${c.c1.y} ${c.c2.x} ${c.c2.y} ${p.x} ${p.y}`;
+ch+=`<line x1="${q.x}" y1="${q.y}" x2="${p.x}" y2="${p.y}" stroke="#8a948d" stroke-width=".05" stroke-dasharray=".3 .3" pointer-events="none"/>`;
+lb+=`<text x="${m.x}" y="${m.y-.3}" text-anchor="middle" font-size=".7" fill="#145" stroke="#fff" stroke-width=".15" paint-order="stroke" pointer-events="none" data-sl="${bb}" data-ss="${sr}">${blen(k-1).toFixed(1)} m</text>`});
+s+=ch+`<path id="rl" d="${dd}" fill="none" stroke="#2e9e5b" stroke-width=".16" stroke-linecap="round" pointer-events="none"/>`+lb}
+if(trackMode)T.forEach((p,k)=>{const c=C.curves[k];if(c)['c1','c2'].forEach((n,j)=>{const a=j?T[k+1]:p,h=c[n];s+=`<line data-rx x1="${a.x}" y1="${a.y}" x2="${h.x}" y2="${h.y}" stroke="#d9a21b" stroke-width=".06" pointer-events="none"/><rect data-rx data-cp="${k}-${j+1}" x="${h.x-.3}" y="${h.y-.3}" width=".6" height=".6" fill="#f0c36a" stroke="#333" stroke-width=".06" style="cursor:grab"/>`});
+s+=`<circle data-tp="${k}" cx="${p.x}" cy="${p.y}" r=".4" fill="#2e9e5b" stroke="#fff" stroke-width=".1" style="cursor:grab"/>`});
+{const si=sel&&item(sel);if(si)s+=handles(si)}
 svg.innerHTML=s}
+/* on-canvas handles for the selected item: green dot = rotate, white squares = resize (lines get end-point handles) */
+function handles(i){let h='<line data-rx x1="0" y1="'+(-i.d/2-.2)+'" x2="0" y2="'+(-i.d/2-1.4)+'" stroke="#2e9e5b" stroke-width=".08"/><circle data-rx data-rh cx="0" cy="'+(-i.d/2-1.4)+'" r=".4" fill="#2e9e5b" stroke="#fff" stroke-width=".1" style="cursor:grab"><title>Drag to rotate (hold Shift for free angle)</title></circle>';
+if(LINES.includes(i.base))h+=[-1,1].map(k=>`<circle data-rx data-pole="${k}" cx="${k*i.w/2}" cy="0" r=".5" fill="rgba(46,158,91,.2)" stroke="#2e9e5b" stroke-width=".1" style="cursor:crosshair"/>`).join('');
+else for(const sx of[-1,0,1])for(const sy of[-1,0,1]){if(!sx&&!sy)continue;const v=rot(sx,sy,i.rot),an=((Math.atan2(v[1],v[0])*180/Math.PI)%180+180)%180,cur=an<22.5||an>=157.5?'ew-resize':an<67.5?'nwse-resize':an<112.5?'ns-resize':'nesw-resize',z=.45;
+h+=`<rect data-rx data-rz="${sx},${sy}" x="${sx*i.w/2-z/2}" y="${sy*i.d/2-z/2}" width="${z}" height="${z}" fill="#fff" stroke="#2e9e5b" stroke-width=".1" style="cursor:${cur}"/>`}
+return`<g data-rx transform="translate(${i.x} ${i.y}) rotate(${i.rot})">${h}</g>`}
 const vb=()=>svg.setAttribute('viewBox',`${view.x} ${view.y} ${view.w} ${view.h}`);
 function fit(){const a=C.arena;view={x:-3,y:-3,w:a.l+6,h:a.w+6};vb()}
 const pt=e=>{const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(svg.getScreenCTM().inverse())};
 svg.onpointerdown=e=>{const p=pt(e),tp=e.target.dataset.tp,t=e.target.closest('[data-id]');
-if(e.button!==0)drag={k:'pan'};else if(tp!==undefined)drag={k:'tp',i:+tp};
+if(e.button!==0)drag={k:'pan'};else if(e.target.dataset.pole!==undefined&&sel)drag=(it=>({k:'pole',it,s:+e.target.dataset.pole,Q:(o=>({x:it.x+o[0],y:it.y+o[1]}))(rot(-e.target.dataset.pole*it.w/2,0,it.rot))}))(item(sel));else if(e.target.dataset.rz!==undefined&&sel){const it=item(sel),q=e.target.dataset.rz.split(',');drag={k:'rz',it,sx:+q[0],sy:+q[1],x0:it.x,y0:it.y,w0:it.w,d0:it.d}}else if(e.target.dataset.rh!==undefined&&sel)drag={k:'rot',it:item(sel)};else if(e.target.dataset.cp!==undefined){const q=e.target.dataset.cp.split('-');drag={k:'cp',i:+q[0],n:+q[1]}}else if(tp!==undefined)drag={k:'tp',i:+tp};
 else if(trackMode){C.autoTrack=false;C.track.push({x:sn(p.x),y:sn(p.y)});touch('courses');draw();stats();return}
 else if(t){sel=t.dataset.id;const it=item(sel);drag={k:'it',it,dx:it.x-p.x,dy:it.y-p.y}}else{sel=null;drag={k:'pan'}}
 if(drag.k==='pan')Object.assign(drag,{x:e.clientX,y:e.clientY,vx:view.x,vy:view.y});
 svg.setPointerCapture(e.pointerId);draw();props()};
 svg.onpointermove=e=>{if(!drag)return;const p=pt(e);
 if(drag.k==='it'){drag.it.x=sn(p.x+drag.dx);drag.it.y=sn(p.y+drag.dy)}
-else if(drag.k==='tp'){C.autoTrack=false;C.track[drag.i]={x:sn(p.x),y:sn(p.y)}}
+else if(drag.k==='pole'){const it=drag.it,Q=drag.Q,s=drag.s,P={x:sn(p.x),y:sn(p.y)},w=Math.hypot(P.x-Q.x,P.y-Q.y),r3=v=>Math.round(v*1000)/1000;
+if(w>=.5){it.w=r3(w);it.x=r3((P.x+Q.x)/2);it.y=r3((P.y+Q.y)/2);const a=(s===1?Math.atan2(P.y-Q.y,P.x-Q.x):Math.atan2(Q.y-P.y,Q.x-P.x))*180/Math.PI;it.rot=r3(((a%360)+360)%360)}}
+else if(drag.k==='rz'){const it=drag.it,sx=drag.sx,sy=drag.sy,lp=rot(p.x-drag.x0,p.y-drag.y0,-it.rot),q=D.settings.snap?10:100,g=v=>Math.max(.1,Math.round(v*q)/q);
+let nw=drag.w0,nd=drag.d0,cx=0,cy=0;if(sx){nw=g(sx*lp[0]+drag.w0/2);cx=sx*(nw-drag.w0)/2}if(sy){nd=g(sy*lp[1]+drag.d0/2);cy=sy*(nd-drag.d0)/2}
+const o=rot(cx,cy,it.rot);it.w=nw;it.d=nd;it.x=r2(drag.x0+o[0]);it.y=r2(drag.y0+o[1])}
+else if(drag.k==='rot'){const s=D.settings.snap&&!e.shiftKey?15:1;let a=Math.atan2(p.y-drag.it.y,p.x-drag.it.x)*180/Math.PI+90;a=Math.round(a/s)*s;drag.it.rot=((a%360)+360)%360}
+else if(drag.k==='cp'){C.autoCurves=false;C.curves[drag.i][drag.n===1?'c1':'c2']={x:Math.round(p.x*100)/100,y:Math.round(p.y*100)/100}}
+else if(drag.k==='tp'){C.autoTrack=false;const o=C.track[drag.i],nx=sn(p.x),ny=sn(p.y);if(!C.autoCurves){const dx=nx-o.x,dy=ny-o.y,a=C.curves[drag.i],b=C.curves[drag.i-1];if(a&&a.c1){a.c1.x+=dx;a.c1.y+=dy}if(b&&b.c2){b.c2.x+=dx;b.c2.y+=dy}}C.track[drag.i]={...o,x:nx,y:ny}}
 else{const k=Math.max(view.w/svg.clientWidth,view.h/svg.clientHeight);view.x=drag.vx-(e.clientX-drag.x)*k;view.y=drag.vy-(e.clientY-drag.y)*k;vb();return}
-if(drag.k==='it'&&C.autoTrack)rebuild();draw();stats()};
+if(['it','rz','pole','rot'].includes(drag.k)&&C.autoTrack)rebuild();draw();stats()};
 svg.onpointerup=()=>{if(drag&&drag.k!=='pan'){touch('courses');props()}drag=null};
-svg.ondblclick=e=>{const tp=e.target.dataset.tp;if(tp!==undefined){C.autoTrack=false;C.track.splice(+tp,1);touch('courses');draw();stats()}};
+svg.ondblclick=e=>{const tp=e.target.dataset.tp;if(tp!==undefined){C.autoTrack=false;{const k=+tp,n=C.track.length;if(!C.autoCurves){if(k===0)C.curves.splice(0,1);else if(k===n-1)C.curves.splice(k-1,1);else C.curves.splice(k-1,2,null)}}C.track.splice(+tp,1);touch('courses');draw();stats()}};
 svg.onwheel=e=>{e.preventDefault();const p=pt(e),f=e.deltaY<0?.87:1.15;view.x=p.x-(p.x-view.x)*f;view.y=p.y-(p.y-view.y)*f;view.w*=f;view.h*=f;vb()};
 svg.oncontextmenu=e=>e.preventDefault();
 /* panels */
 function props(){const i=sel&&item(sel),el=$('#props');if(!i){el.innerHTML='<p style="color:#8a948d">Click an obstacle in the library to add it, then select it to edit. Scroll to zoom; drag empty space to pan.</p>';return}
 const n=(k,l,s)=>`<div><label>${l}</label><input data-k="${k}" type="number" step="${s||.1}" value="${i[k]}"></div>`;
-el.innerHTML=`<b>${i.name}</b>${i.manual?' (manual number)':''}<div class="row">${n('x','X (m)')}${n('y','Y (m)')}${n('w','Width (m)')}${n('d','Depth (m)')}${n('rot','Rotation °',5)}<div><label>Number</label><input data-k="num" type="number" step="1" min="1" value="${i.manual?i.num:''}" placeholder="auto"></div></div><label>Combination</label><select data-k="combo">${['','A','B','C'].map(c=>`<option value="${c}" ${i.combo===c?'selected':''}>${c||'None'}</option>`).join('')}</select><label>ID</label><code style="font-size:11px">${i.id}</code><div class="row" style="margin-top:8px"><button data-a="dup">Duplicate</button><button data-a="del">Delete</button><button data-a="rot">Rotate 15°</button><button data-a="lib">Add to library</button></div>`}
+el.innerHTML=`<b>${i.name}</b>${i.manual?' (manual number)':''}<div class="row">${n('x','X (m)')}${n('y','Y (m)')}${n('w','Width (m)')}${n('d','Depth (m)')}${n('rot','Rotation °',5)}<div><label>Number</label><input data-k="num" type="number" step="1" min="1" value="${i.manual?i.num:''}" placeholder="auto"></div></div><label>Combination</label><select data-k="combo">${['','A','B','C'].map(c=>`<option value="${c}" ${i.combo===c?'selected':''}>${c||'None'}</option>`).join('')}</select>${comboUI(i)}<label>ID</label><code style="font-size:11px">${i.id}</code><div class="row" style="margin-top:8px"><button data-a="dup">Duplicate</button><button data-a="del">Delete</button><button data-a="rot">Rotate 15°</button><button data-a="lib">Add to library</button></div>`}
 $('#props').onchange=e=>{const i=item(sel),k=e.target.dataset.k;if(!i||!k)return;let v=e.target.value;
-if(k==='combo')i.combo=v;else if(k==='num'){if(v==='')i.manual=false;else{i.manual=true;i.num=Math.max(1,Math.round(+v))}}else{v=+v||0;if(k==='w'||k==='d')v=Math.max(.1,v);i[k]=v}changed();props()};
+if(k==='combo')i.combo=v;else if(k==='gap')setGap(i,+v);
+else if(k==='type'){const o=D.obstacles.find(x=>x.key===v),p=prevOf(i),g0=p?Math.hypot(i.x-p.x,i.y-p.y)-(p.d+i.d)/2:0;if(o){i.type=o.key;i.base=o.base;i.name=o.name;i.w=o.w;i.d=o.d;if(p)setGap(i,g0)}}
+else if(k==='num'){if(v==='')i.manual=false;else{i.manual=true;i.num=Math.max(1,Math.round(+v))}if(i.grp)C.items.forEach(x=>{if(x.grp===i.grp){x.manual=i.manual;if(i.manual)x.num=i.num}})}else{v=+v||0;if(k==='w'||k==='d')v=Math.max(.1,v);i[k]=v}changed();props()};
 function del(){if(!sel)return;C.items=C.items.filter(i=>i.id!==sel);sel=null;changed();props()}
 $('#props').onclick=e=>{const a=e.target.dataset.a,i=item(sel);if(!a||!i)return;
-if(a==='del')del();else if(a==='rot'){i.rot=(i.rot+15)%360;changed();props()}
-else if(a==='dup'){const c={...i,id:uid(),x:i.x+1,y:i.y+1,manual:false,combo:'',num:''};C.items.push(c);sel=c.id;changed();props()}
+if(a==='del')del();else if(a==='c1'||a==='c2')addCombo(i,a==='c1'?1:2);else if(a==='ungrp'){i.grp='';i.combo='';changed();props()}else if(a==='rot'){i.rot=(i.rot+15)%360;changed();props()}
+else if(a==='dup'){const c={...i,id:uid(),x:i.x+1,y:i.y+1,manual:false,combo:'',grp:'',num:''};C.items.push(c);sel=c.id;changed();props()}
 else{const n=prompt('Name for the library entry:',i.name);if(n){D.obstacles.push({key:uid(),base:i.base,name:n,w:i.w,d:i.d,std:false});touch('obstacles');libr()}}};
 document.onkeydown=e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(e.key==='Delete'||e.key==='Backspace')del();if(e.key==='r'&&sel){item(sel).rot=(item(sel).rot+15)%360;changed();props()}};
 function libr(){$('#lib').innerHTML=D.obstacles.map(o=>`<button class="it" data-k="${o.key}"><svg width="46" height="26" viewBox="${-o.w/2-.2} ${-o.d/2-.2} ${o.w+.4} ${o.d+.4}">${sym(o.base,o.w,o.d)}</svg>${o.name}</button>`).join('')}
 $('#lib').onclick=e=>{const b=e.target.closest('[data-k]');if(!b)return;const o=D.obstacles.find(x=>x.key===b.dataset.k),a=C.arena,
 i={id:uid(),type:o.key,base:o.base,name:o.name,x:sn(Math.min(a.l,Math.max(0,view.x+view.w/2))),y:sn(Math.min(a.w,Math.max(0,view.y+view.h/2))),w:o.w,d:o.d,rot:0,num:'',manual:false,combo:''};C.items.push(i);sel=i.id;changed();props()};
-function stats(){const t=total(),s=C.speed>0?Math.ceil(t/C.speed*60):0;$('#stats').innerHTML=`Numbered obstacles: ${C.items.filter(i=>i.num!=='').length}<br>Track points: ${C.track.length}${C.autoTrack?' (auto)':' (manual)'}<br>Total distance: <b>${t.toFixed(1)} m</b><br>Time allowed: <b>${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}</b> at ${C.speed} m/min`}
-function courseUI(){$('#course').innerHTML=`<label>Name</label><input data-c="name" value="${C.name.replace(/"/g,'&quot;')}"><label>Description</label><textarea data-c="desc" rows="3">${C.desc.replace(/</g,'&lt;')}</textarea><div class="row"><div><label>Arena length (m)</label><input data-c="l" type="number" min="5" value="${C.arena.l}"></div><div><label>Arena width (m)</label><input data-c="w" type="number" min="5" value="${C.arena.w}"></div></div><label>Speed (m/min)</label><input data-c="speed" type="number" min="1" value="${C.speed}">`}
+function stats(){const t=total(),sd=straight(),ta=Math.ceil(t/C.speed*60),k=counts(),ph=phases(),pe=document.getElementById('rl'),sv=pe?pe.getTotalLength()*MPU:0;
+$('#stats').innerHTML=`Obstacles: ${k.obst} · Efforts: ${k.eff}<br>Riding line: ${C.line}${C.autoCurves?' (auto curves)':' (manual curves)'}<br>Straight-line distance: ${sd.toFixed(1)} m<br>Curved distance: ${t.toFixed(1)} m<br>Total course distance: <b>${t.toFixed(1)} m</b><br>Time allowed: <b>${fmt(ta)}</b> at ${C.speed} m/min<br>Time limit: <b>${fmt(ta*2)}</b>${ph.length>1?'<br>'+ph.map((x,i)=>{const s=Math.ceil(x/C.speed*60);return`Phase ${i+1}: ${x.toFixed(1)} m · ${fmt(s)} (limit ${fmt(s*2)})`}).join('<br>'):''}${pe?`<br><small>SVG path check: ${sv.toFixed(2)} m</small>`:''}`}
+function courseUI(){$('#course').innerHTML=`<label>Name</label><input data-c="name" value="${C.name.replace(/"/g,'&quot;')}"><label>Show name</label><input data-c="show" value="${q(C.show)}"><label>Class name</label><input data-c="cls" value="${q(C.cls)}"><label>Heights</label><input data-c="heights" value="${q(C.heights)}"><label>Course designer</label><input data-c="designer" value="${q(C.designer)}"><label>Arena name</label><input data-c="arenaName" value="${q(C.arenaName)}"><label>Description</label><textarea data-c="desc" rows="3">${C.desc.replace(/</g,'&lt;')}</textarea><div class="row"><div><label>Arena length (m)</label><input data-c="l" type="number" min="5" value="${C.arena.l}"></div><div><label>Arena width (m)</label><input data-c="w" type="number" min="5" value="${C.arena.w}"></div></div><label>Speed (m/min)</label><input data-c="speed" type="number" min="1" value="${C.speed}">`}
 $('#course').onchange=e=>{const k=e.target.dataset.c;if(!k)return;const v=e.target.value;
-if(k==='name'){C.name=v.trim()||C.name;csel()}else if(k==='desc')C.desc=v;else if(k==='speed')C.speed=Math.max(1,+v||350);else C.arena[k]=Math.max(5,+v||C.arena[k]);
+if(k==='name'){C.name=v.trim()||C.name;csel()}else if(k==='desc')C.desc=v;else if(['show','cls','heights','designer','arenaName'].includes(k))C[k]=v;else if(k==='speed')C.speed=Math.max(1,+v||350);else C.arena[k]=Math.max(5,+v||C.arena[k]);
 touch('courses');draw();stats();courseUI()};
 const csel=()=>{$('#csel').innerHTML=D.courses.map(c=>`<option value="${c.id}" ${c===C?'selected':''}>${c.name.replace(/</g,'&lt;')}</option>`).join('')};
 const tpls=()=>{$('#tpl').innerHTML='<option value="">Arena templates</option>'+D.templates.map(t=>`<option value="${t.id}">${t.name} (${t.l}×${t.w} m)</option>`).join('')};
-function ui(){sel=null;renum();csel();tpls();libr();courseUI();props();$('#tsnap').classList.toggle('on',D.settings.snap);$('#tgrid').classList.toggle('on',D.settings.grid);$('#ttrack').classList.toggle('on',trackMode);fit();draw();stats()}
+function ui(){sel=null;tidy();renum();if(C.autoTrack)rebuild();$('#line').value=C.line;csel();tpls();libr();courseUI();props();$('#tsnap').classList.toggle('on',D.settings.snap);$('#tgrid').classList.toggle('on',D.settings.grid);$('#ttrack').classList.toggle('on',trackMode);fit();draw();stats()}
 /* toolbar */
 $('#csel').onchange=e=>{C=D.courses.find(c=>c.id===e.target.value);ui();touch()};
 $('#bnew').onclick=()=>{const n=prompt('Course name:','New course');if(n){C=newCourse(n);D.courses.push(C);touch('courses');ui()}};
@@ -173,6 +222,8 @@ $('#bdupc').onclick=()=>{C=norm(JSON.parse(JSON.stringify({...C,id:'',name:C.nam
 $('#bdelc').onclick=()=>{if(!confirm('Delete course "'+C.name+'"? This cannot be undone.'))return;D.courses=D.courses.filter(c=>c!==C);if(!D.courses.length)D.courses.push(newCourse('New course'));C=D.courses[0];touch('courses');ui()};
 $('#tsnap').onclick=()=>{D.settings.snap=!D.settings.snap;touch('settings');ui()};$('#tgrid').onclick=()=>{D.settings.grid=!D.settings.grid;touch('settings');ui()};
 $('#bfit').onclick=fit;$('#ttrack').onclick=()=>{trackMode=!trackMode;$('#ttrack').classList.toggle('on',trackMode);draw()};
+$('#line').onchange=e=>{if(!C.autoCurves&&!confirm('Replace your manual curve adjustments with automatic curves?')){e.target.value=C.line;return}C.line=e.target.value;C.autoCurves=true;draw();stats();touch('courses')};
+$('#bcurv').onclick=()=>{C.autoCurves=true;draw();stats();touch('courses')};
 $('#breb').onclick=()=>{C.autoTrack=true;changed()};
 $('#btpl').onclick=()=>{const n=prompt('Template name:',C.arena.l+'×'+C.arena.w+' arena');if(n){D.templates.push({id:uid(),name:n,l:C.arena.l,w:C.arena.w});touch('templates');tpls()}};
 $('#tpl').onchange=e=>{const t=D.templates.find(x=>x.id===e.target.value);if(t){C.arena.l=t.l;C.arena.w=t.w;touch('courses');courseUI();fit();draw()}e.target.value=''};
@@ -182,12 +233,26 @@ $('#fi').onchange=async()=>{try{const o=JSON.parse(await $('#fi').files[0].text(
 cs.forEach(c=>{c=norm(c);if(D.courses.some(x=>x.id===c.id)){c.id=uid();c.name+=' (imported)'}D.courses.push(c)});
 (o.obstacles||[]).forEach(b=>{if(!D.obstacles.some(x=>x.key===b.key))D.obstacles.push(b)});(o.templates||[]).forEach(t=>{if(!D.templates.some(x=>x.id===t.id))D.templates.push(t)});
 if(cs.length)C=D.courses[D.courses.length-1];touch('courses','obstacles','templates');ui()}catch(e){alert('Could not import: '+e.message)}$('#fi').value=''};
-const info=()=>{const t=total(),s=Math.ceil(t/C.speed*60);return`Arena ${C.arena.l}×${C.arena.w} m · Distance ${t.toFixed(1)} m · Speed ${C.speed} m/min · Time allowed ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
-$('#bprint').onclick=()=>{sel=null;fit();draw();$('#ph').innerHTML=`<h2 style="margin:0">${C.name.replace(/</g,'&lt;')}</h2><div>${info()}</div><div>${C.desc.replace(/</g,'&lt;')}</div>`;window.print()};
-$('#bpng').onclick=()=>{const a=C.arena,m=3,k=40,w=(a.l+2*m)*k,h=(a.w+2*m)*k,c=svg.cloneNode(true);
+/*INFO*/
+function q(v){return String(v||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}
+function fmt(s){return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+function counts(){const nz=C.items.filter(i=>i.num!=='');return{obst:new Set(nz.map(i=>i.num)).size,eff:nz.length}} /* obstacle = numbered fence (a combination is one); effort = every jumped element */
+function phases(){curves();const T=C.track,o=[];let d=0;for(let k=1;k<T.length;k++){d+=blen(k-1);const it=item(T[k].id);if(it&&it.base==='split'&&k<T.length-1){o.push(d);d=0}}o.push(d);return o}
+function infoLines(){const t=total(),k=counts(),ta=Math.ceil(t/C.speed*60),ph=phases(),d=v=>v||'–';
+const L=[['Class: '+d(C.cls),'Heights: '+d(C.heights)],['Course: '+C.name,'Arena: '+d(C.arenaName)+' ('+C.arena.l+'×'+C.arena.w+' m)','Designer: '+d(C.designer)],['Obstacles: '+k.obst,'Efforts: '+k.eff,'Distance: '+t.toFixed(1)+' m','Speed: '+C.speed+' m/min'],['Time allowed: '+fmt(ta),'Time limit: '+fmt(ta*2)]];
+if(ph.length>1)ph.forEach((x,i)=>{const s=Math.ceil(x/C.speed*60);L.push(['Phase '+(i+1)+': '+x.toFixed(1)+' m','allowed '+fmt(s),'limit '+fmt(s*2)])});return L}
+/*ENDINFO*/
+$('#bprint').onclick=()=>{sel=null;fit();draw();$('#ph').innerHTML='<h2 style="margin:0">'+q(C.show||C.name)+'</h2>'+infoLines().map(r=>'<div>'+q(r.join('   |   '))+'</div>').join('')+'<div>'+q(C.desc)+'</div>';window.print()};
+$('#bpng').onclick=()=>{const a=C.arena,m=3,k=40,w=(a.l+2*m)*k,h=(a.w+2*m)*k,c=svg.cloneNode(true),rows=infoLines();
 c.setAttribute('viewBox',`${-m} ${-m} ${a.l+2*m} ${a.w+2*m}`);c.setAttribute('width',w);c.setAttribute('height',h);c.setAttribute('xmlns','http://www.w3.org/2000/svg');
-c.querySelectorAll('[data-tp]').forEach(x=>x.remove());c.querySelectorAll('[data-sel]').forEach(x=>x.removeAttribute('stroke'));
-const img=new Image();img.onload=()=>{const cv=document.createElement('canvas');cv.width=w;cv.height=h+90;const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h+90);x.fillStyle='#111';x.font='bold 28px sans-serif';x.fillText(C.name,20,38);x.font='18px sans-serif';x.fillText(info(),20,68);x.drawImage(img,0,90);cv.toBlob(b=>dl(b,C.name+'.png'))};
+c.querySelectorAll('[data-tp],[data-rx]').forEach(x=>x.remove());c.querySelectorAll('[data-sel]').forEach(x=>x.removeAttribute('stroke'));
+c.querySelectorAll('[data-sl]').forEach(x=>{const bb=+x.dataset.sl;if(bb>33)x.remove();else{x.textContent=bb.toFixed(1)+' m ('+x.dataset.ss+' str)';x.setAttribute('font-size','.7')}});
+const img=new Image();img.onload=()=>{const fs=Math.max(32,Math.min(80,Math.round(w/30))),pad=Math.round(fs*.8),lh=Math.round(fs*1.45),sep='     |     ',F=n=>n+'px "Segoe UI",Arial,sans-serif',mc=document.createElement('canvas').getContext('2d');
+mc.font='600 '+F(fs);const lines=[];rows.forEach(r=>{let cur='';r.forEach(it=>{const s=cur?cur+sep+it:it;if(cur&&mc.measureText(s).width>w-2*pad){lines.push(cur);cur=it}else cur=s});lines.push(cur)});
+const th=Math.round(fs*1.9),H=pad+th+lines.length*lh+pad,cv=document.createElement('canvas');cv.width=w;cv.height=h+H;const x=cv.getContext('2d');
+x.fillStyle='#fff';x.fillRect(0,0,w,h+H);x.fillStyle='#eef2ef';x.fillRect(0,0,w,H);x.fillStyle='#2e9e5b';x.fillRect(0,H-6,w,6);
+x.fillStyle='#111';x.textBaseline='alphabetic';x.font='700 '+F(Math.round(fs*1.5));x.fillText(C.show||C.name,pad,pad+Math.round(fs*1.3));
+x.font='600 '+F(fs);lines.forEach((l,i)=>x.fillText(l,pad,pad+th+(i+1)*lh-Math.round(fs*.35)));x.drawImage(img,0,H);cv.toBlob(b=>dl(b,C.name+'.png'))};
 img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(c))};
 load();
 </script><script>
