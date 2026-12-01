@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#23272b">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="icons/favicon-32.png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="CourseCraft">
+<title>CourseCraft</title>
+<style>
+#ver{color:#8a948d;font-size:11px;margin-left:6px}
+#upd{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#23272b;border:1px solid #2e9e5b;border-radius:8px;padding:10px 14px;z-index:20;box-shadow:0 4px 18px #0008;display:flex;gap:12px;align-items:center}
+@media print{#upd{display:none}}
+</style>
+<style>
+*{box-sizing:border-box}body{margin:0;font:13px/1.4 "Segoe UI",system-ui,sans-serif;height:100vh;display:flex;flex-direction:column;color:#e8ece9;background:#1d2023}
+#tb{display:flex;flex-wrap:wrap;gap:6px;padding:6px 10px;background:#23272b;align-items:center;border-bottom:1px solid #111}
+button,select,input,textarea{font:inherit}
+button{background:#33383d;color:#e8ece9;border:1px solid #454b51;border-radius:4px;padding:4px 9px;cursor:pointer}button:hover{background:#3d444a}button.on{background:#2e9e5b;border-color:#2e9e5b;color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #5fd08c;outline-offset:1px}
+#tb select{width:auto;max-width:170px}.sep{width:1px;height:22px;background:#454b51}
+#main{flex:1;display:grid;grid-template-columns:190px 1fr 270px;min-height:0}
+aside{background:#23272b;overflow:auto;padding:8px}aside h3{margin:6px 0;font-size:13px;color:#5fd08c}
+#cv{position:relative;min-height:0}#svg{width:100%;height:100%;display:block;touch-action:none;background:#e4eae5}
+.it{display:flex;gap:6px;align-items:center;width:100%;margin-bottom:4px;text-align:left;background:#2b3035}.it svg{background:#f6f8f4;border-radius:2px;flex:none}
+label{display:block;margin:5px 0 2px;color:#aab3ad}
+input,select,textarea{width:100%;background:#1d2023;color:#e8ece9;border:1px solid #454b51;border-radius:3px;padding:3px 5px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#st{margin-left:auto;padding:2px 10px;border-radius:10px;background:#33383d}.ok{color:#7ddb9f}.warn{color:#f0c36a}.err{color:#ff8a80}
+#ov{position:fixed;inset:0;background:#000c;display:flex;align-items:center;justify-content:center;z-index:9}#ov div{background:#23272b;padding:24px;border-radius:8px;max-width:440px}
+#stats{background:#1d2023;padding:8px;border-radius:4px;margin-top:8px;line-height:1.7}#ph{display:none}
+@media print{@page{size:landscape;margin:10mm}body{background:#fff;color:#000;height:auto;display:block}#tb,aside,#ov{display:none}#ph{display:block;margin-bottom:6px}#main{display:block}#cv{height:170mm}}
+</style></head><body>
+<div id="ph"></div>
+<div id="tb">
+<select id="csel" aria-label="Course"></select><button id="bnew">New</button><button id="bren">Rename</button><button id="bdupc">Duplicate</button><button id="bdelc">Delete</button><span class="sep"></span>
+<button id="tsnap">Snap</button><button id="tgrid">Grid</button><button id="bfit">Fit</button><button id="ttrack">Edit track</button><button id="breb">Auto track</button><span class="sep"></span>
+<select id="tpl" aria-label="Arena template"><option value="">Arena templates</option></select><button id="btpl">Save template</button><span class="sep"></span>
+<button id="bimp">Import JSON</button><button id="bexp">Export JSON</button><button id="bpng">PNG</button><button id="bprint">Print / PDF</button><input id="fi" type="file" accept=".json" hidden><span id="st" class="warn">Starting…</span><span id="ver"></span></div>
+<div id="main"><aside><h3>Obstacles</h3><div id="lib"></div></aside><div id="cv"><svg id="svg"></svg></div>
+<aside><h3>Properties</h3><div id="props"></div><h3>Course</h3><div id="course"></div><div id="stats"></div></aside></div>
+<script>
+const $=s=>document.querySelector(s),uid=()=>Math.random().toString(36).slice(2,10),svg=$('#svg');
+const R=(x,y,w,h,f)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}" stroke="#222" stroke-width=".05"/>`;
+const L=(a,b,c,d,col,sw)=>`<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="${col}" stroke-width="${sw}"/>`;
+const STD=[['vertical','Vertical',3.5,.3],['oxer','Oxer',3.5,1.2],['triple','Triple bar',3.5,1.8],['wall','Wall',3.5,.4],['liverpool','Liverpool',3.5,1.6],['water','Water jump',3.5,3.5],['plank','Plank',3.5,.3],['brush','Brush fence',3.5,.5],['ground','Ground poles',3,.9],['cavaletti','Cavaletti',3,.6],['cross','Cross poles',3.5,.8],['start','Start marker',1.2,1.2],['finish','Finish marker',1.2,1.2]].map(a=>({key:a[0],base:a[0],name:a[1],w:a[2],d:a[3],std:true}));
+const NONNUM=['start','finish','ground','cavaletti'],FILES={courses:'courses.json',obstacles:'obstacles.json',settings:'settings.json',templates:'arena_templates.json'};
+function sym(b,w,d){const h=w/2,e=d/2,p=(x,y)=>`<circle cx="${x}" cy="${y}" r=".14" fill="#444"/>`;
+switch(b){
+case'vertical':return R(-h,-.08,w/3,.16,'#c0392b')+R(-h+w/3,-.08,w/3,.16,'#fff')+R(h-w/3,-.08,w/3,.16,'#c0392b')+p(-h,0)+p(h,0);
+case'oxer':return R(-h,-e,w,.14,'#c0392b')+R(-h,e-.14,w,.14,'#fff')+L(-h,-e,-h,e,'#444',.08)+L(h,-e,h,e,'#444',.08)+p(-h,-e)+p(-h,e)+p(h,-e)+p(h,e);
+case'triple':return[0,1,2].map(i=>R(-h,-e+i*(d-.14)/2,w,.14,['#e8c547','#d9a21b','#b9770e'][i])).join('')+p(-h,-e)+p(h,-e)+p(-h,e)+p(h,e);
+case'wall':{let s=R(-h,-e,w,d,'#b5651d');for(let x=-h+w/8;x<h-.1;x+=w/8)s+=L(x,-e,x,e,'#6d3b0d',.04);return s+L(-h,0,h,0,'#6d3b0d',.04)}
+case'liverpool':return R(-h,-e+.35,w,d-.35,'#3a7ca5')+R(-h,-e,w,.14,'#c0392b')+p(-h,-e)+p(h,-e);
+case'water':return R(-h,-e,w,d,'#7ec8e3')+[-.25,.25].map(f=>`<path d="M${-h+.2} ${f*d}q${w/8} -.3 ${w/4} 0t${w/4} 0t${w/4} 0t${w/4} 0" fill="none" stroke="#fff" stroke-width=".08"/>`).join('');
+case'plank':{let s='';for(let i=0;i<4;i++)s+=R(-h+i*w/4,-e,w/4-.05,d,'#8b5a2b');return s+p(-h,0)+p(h,0)}
+case'brush':{let s=R(-h,-e,w,d,'#3b8b3b');for(let i=0;i<14;i++)s+=`<circle cx="${-h+(i+.5)*w/14}" cy="${i%2?-e/2:e/2}" r=".13" fill="#1f5f1f"/>`;return s}
+case'ground':return[-e,0,e].map(y=>R(-h,y-.06,w,.12,'#6b4a2b')).join('');
+case'cavaletti':return R(-h,-e,w,.1,'#6b4a2b')+R(-h,e-.1,w,.1,'#6b4a2b')+R(-h,-e,.25,d,'#a47148')+R(h-.25,-e,.25,d,'#a47148');
+case'cross':return L(-h,-e,h,e,'#c0392b',.14)+L(-h,e,h,-e,'#d8d8d8',.14)+p(-h,0)+p(h,0);
+case'start':return `<circle r="${h}" fill="#2e9e5b" stroke="#145" stroke-width=".06"/><text y=".3" text-anchor="middle" font-size=".9" font-weight="700" fill="#fff">S</text>`;
+default:return `<circle r="${h}" fill="#222" stroke="#000" stroke-width=".06"/><text y=".3" text-anchor="middle" font-size=".9" font-weight="700" fill="#fff">F</text>`}}
+let D={courses:[],obstacles:[],settings:{snap:true,grid:true,speed:350},templates:[]},C,sel=null,dir=null,view={x:-3,y:-3,w:66,h:46},trackMode=false,drag=null,dirty=new Set(),timer;
+const norm=c=>({id:c.id||uid(),name:c.name||'Untitled course',desc:c.desc||'',arena:{l:+(c.arena&&c.arena.l)||60,w:+(c.arena&&c.arena.w)||40},speed:+c.speed||350,autoTrack:c.autoTrack!==false,track:Array.isArray(c.track)?c.track:[],items:Array.isArray(c.items)?c.items:[]});
+const newCourse=n=>norm({name:n,speed:D.settings.speed});
+const item=id=>C.items.find(i=>i.id===id),sn=v=>D.settings.snap?Math.round(v*2)/2:Math.round(v*100)/100;
+const rot=(x,y,a)=>{a*=Math.PI/180;return[x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a)]};
+const lab=i=>i.num!==''?i.num+(i.combo||''):'',dl=(b,n)=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),999)};
+/* riding line: smooth cubic-Bezier path through every track point.
+   - Each obstacle is crossed straight through its centre, perpendicular to its face.
+   - The crossing direction is chosen from the direction of travel (never backwards).
+   - Handle length scales with the segment length, so short segments can't produce kinks/loops,
+     and long "turn-back" segments get wider, natural-looking swings. */
+const unit=(x,y)=>{const l=Math.hypot(x,y);return l>1e-9?[x/l,y/l]:[0,0]};
+function tangents(T){return T.map((p,k)=>{const a=T[k-1],b=T[k+1];
+const din=a?unit(p.x-a.x,p.y-a.y):[0,0],dout=b?unit(b.x-p.x,b.y-p.y):[0,0];
+let c=[din[0]+dout[0],din[1]+dout[1]];
+if(Math.hypot(c[0],c[1])<.3)c=dout[0]||dout[1]?dout:din;   /* near U-turn: trust the outgoing leg */
+c=unit(c[0],c[1]);
+const it=C.items.find(i=>i.base!=='start'&&i.base!=='finish'&&Math.hypot(i.x-p.x,i.y-p.y)<.05);
+if(it){let n=rot(0,1,it.rot);if(n[0]*c[0]+n[1]*c[1]<0)n=[-n[0],-n[1]];return n}   /* jump normal, facing travel direction */
+return c[0]||c[1]?c:[1,0]})}
+function curve(){const T=C.track,tg=tangents(T),segs=[];
+for(let k=1;k<T.length;k++){const p=T[k-1],q=T[k],d=Math.hypot(q.x-p.x,q.y-p.y);if(d<1e-6)continue;
+const u=[(q.x-p.x)/d,(q.y-p.y)/d],t0=tg[k-1],t1=tg[k],
+cs=((t0[0]*u[0]+t0[1]*u[1])+(t1[0]*u[0]+t1[1]*u[1]))/2,h=d*(.3+.3*(1-cs)/2);
+const b=[[p.x,p.y],[p.x+t0[0]*h,p.y+t0[1]*h],[q.x-t1[0]*h,q.y-t1[1]*h],[q.x,q.y]];
+let len=0,pr=b[0];for(let i=1;i<=24;i++){const m=bez(b,i/24);len+=Math.hypot(m[0]-pr[0],m[1]-pr[1]);pr=m}
+segs.push({b,len})}return segs}
+function bez(b,t){const m=1-t,a=m*m*m,c=3*m*m*t,e=3*m*t*t,f=t*t*t;return[a*b[0][0]+c*b[1][0]+e*b[2][0]+f*b[3][0],a*b[0][1]+c*b[1][1]+e*b[2][1]+f*b[3][1]]}
+const total=()=>C.track.length>1?curve().reduce((s,g)=>s+g.len,0):0;
+/* numbering: manual numbers are never changed; auto numbers skip numbers used manually */
+function renum(){const used=new Set(C.items.filter(i=>i.manual&&!NONNUM.includes(i.base)).map(i=>i.num));let n=0,prev=null;
+C.items.forEach(i=>{if(NONNUM.includes(i.base)){i.num='';return}
+if(!i.manual){if(i.combo&&i.combo!=='A'&&prev&&prev.num!=='')i.num=prev.num;else{do n++;while(used.has(n));i.num=n}}prev=i})}
+function rebuild(){const j=C.items.filter(i=>i.num!=='').sort((a,b)=>a.num-b.num||(a.combo||'').localeCompare(b.combo||'')),s=C.items.find(i=>i.base==='start'),f=C.items.find(i=>i.base==='finish');
+C.track=[s,...j,f].filter(Boolean).map(i=>({x:i.x,y:i.y}))}
+function changed(){renum();if(C.autoTrack)rebuild();draw();stats();touch('courses')}
+/* storage: automatic, internal (no folder needed). Only USER data is stored; built-in obstacles
+   come from the app code, so app updates never overwrite or clutter user data. */
+const KEY='coursecraft.data.v1',st=(t,c)=>{$('#st').textContent=t;$('#st').className=c||''};
+function touch(){st('Saving…','warn');clearTimeout(timer);timer=setTimeout(flush,400)}
+function flush(){clearTimeout(timer);try{const old=localStorage.getItem(KEY);
+const out=JSON.stringify({v:1,current:C&&C.id,courses:D.courses,obstacles:D.obstacles.filter(o=>!o.std),settings:D.settings,templates:D.templates});
+if(old&&old!==out)localStorage.setItem(KEY+'.bak',old);   /* one-step backup */
+localStorage.setItem(KEY,out);st('Saved automatically','ok')}
+catch(e){st('Cannot save here ('+e.name+') — use Export JSON','err')}}
+function load(){let o=null;
+try{const t=localStorage.getItem(KEY);if(t){try{o=JSON.parse(t)}catch(e){localStorage.setItem(KEY+'.corrupt',t);o=null}}}catch(e){st('Storage unavailable — use Export JSON','err')}
+const cu=o&&Array.isArray(o.obstacles)?o.obstacles.filter(x=>x&&!x.std&&!STD.some(b=>b.key===x.key)):[];
+D.obstacles=[...STD,...cu];
+if(o){D.courses=(Array.isArray(o.courses)?o.courses:[]).map(norm);D.templates=Array.isArray(o.templates)?o.templates:[];
+if(o.settings&&typeof o.settings==='object')Object.assign(D.settings,o.settings)}
+if(!D.courses.length)D.courses.push(newCourse('My first course'));
+C=D.courses.find(c=>c.id===(o&&o.current))||D.courses[0];ui();
+if(!$('#st').className.includes('err'))st('Saved automatically','ok');
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}}
+addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
+/* drawing */
+function draw(){const a=C.arena;let s=`<defs><pattern id="g1" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="#dde4de" stroke-width=".03"/></pattern><pattern id="g5" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M5 0H0V5" fill="none" stroke="#b9c4bc" stroke-width=".06"/></pattern></defs><rect width="${a.l}" height="${a.w}" fill="#f8faf6" stroke="#2c3e2f" stroke-width=".15"/>`;
+if(D.settings.grid)s+=`<rect width="${a.l}" height="${a.w}" fill="url(#g1)"/><rect width="${a.l}" height="${a.w}" fill="url(#g5)"/>`;
+C.items.forEach(i=>{const o=rot(0,-(i.d/2+.8),i.rot);
+s+=`<g data-id="${i.id}" transform="translate(${i.x} ${i.y}) rotate(${i.rot})" style="cursor:move">${sym(i.base,i.w,i.d)}<rect x="${-i.w/2-.2}" y="${-i.d/2-.2}" width="${i.w+.4}" height="${i.d+.4}" fill="transparent" ${sel===i.id?'data-sel stroke="#2e9e5b" stroke-dasharray=".2 .1" stroke-width=".08"':''}/></g>`;
+if(lab(i))s+=`<text x="${i.x+o[0]}" y="${i.y+o[1]+.35}" text-anchor="middle" font-size="1" font-weight="700" fill="#111" stroke="#fff" stroke-width=".2" paint-order="stroke" pointer-events="none">${lab(i)}</text>`});
+const T=C.track;if(T.length>1){const sg=curve();
+s+=`<polyline points="${T.map(p=>p.x+','+p.y).join(' ')}" fill="none" stroke="#9aa39d" stroke-width=".05" stroke-dasharray=".4 .3" pointer-events="none"/>`;
+if(sg.length){s+=`<path d="M${sg[0].b[0][0]} ${sg[0].b[0][1]}${sg.map(g=>`C${g.b[1][0]} ${g.b[1][1]} ${g.b[2][0]} ${g.b[2][1]} ${g.b[3][0]} ${g.b[3][1]}`).join('')}" fill="none" stroke="#2e9e5b" stroke-width=".14" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>`;
+sg.forEach(g=>{const m=bez(g.b,.5);s+=`<text x="${m[0]}" y="${m[1]}" text-anchor="middle" font-size=".7" fill="#145" stroke="#fff" stroke-width=".15" paint-order="stroke" pointer-events="none">${g.len.toFixed(1)} m</text>`})}}
+if(trackMode)T.forEach((p,k)=>s+=`<circle data-tp="${k}" cx="${p.x}" cy="${p.y}" r=".4" fill="#2e9e5b" stroke="#fff" stroke-width=".1" style="cursor:grab"/>`);
+svg.innerHTML=s}
+const vb=()=>svg.setAttribute('viewBox',`${view.x} ${view.y} ${view.w} ${view.h}`);
+function fit(){const a=C.arena;view={x:-3,y:-3,w:a.l+6,h:a.w+6};vb()}
+const pt=e=>{const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(svg.getScreenCTM().inverse())};
+svg.onpointerdown=e=>{const p=pt(e),tp=e.target.dataset.tp,t=e.target.closest('[data-id]');
+if(e.button!==0)drag={k:'pan'};else if(tp!==undefined)drag={k:'tp',i:+tp};
+else if(trackMode){C.autoTrack=false;C.track.push({x:sn(p.x),y:sn(p.y)});touch('courses');draw();stats();return}
+else if(t){sel=t.dataset.id;const it=item(sel);drag={k:'it',it,dx:it.x-p.x,dy:it.y-p.y}}else{sel=null;drag={k:'pan'}}
+if(drag.k==='pan')Object.assign(drag,{x:e.clientX,y:e.clientY,vx:view.x,vy:view.y});
+svg.setPointerCapture(e.pointerId);draw();props()};
+svg.onpointermove=e=>{if(!drag)return;const p=pt(e);
+if(drag.k==='it'){drag.it.x=sn(p.x+drag.dx);drag.it.y=sn(p.y+drag.dy)}
+else if(drag.k==='tp'){C.autoTrack=false;C.track[drag.i]={x:sn(p.x),y:sn(p.y)}}
+else{const k=Math.max(view.w/svg.clientWidth,view.h/svg.clientHeight);view.x=drag.vx-(e.clientX-drag.x)*k;view.y=drag.vy-(e.clientY-drag.y)*k;vb();return}
+if(drag.k==='it'&&C.autoTrack)rebuild();draw();stats()};
+svg.onpointerup=()=>{if(drag&&drag.k!=='pan'){touch('courses');props()}drag=null};
+svg.ondblclick=e=>{const tp=e.target.dataset.tp;if(tp!==undefined){C.autoTrack=false;C.track.splice(+tp,1);touch('courses');draw();stats()}};
+svg.onwheel=e=>{e.preventDefault();const p=pt(e),f=e.deltaY<0?.87:1.15;view.x=p.x-(p.x-view.x)*f;view.y=p.y-(p.y-view.y)*f;view.w*=f;view.h*=f;vb()};
+svg.oncontextmenu=e=>e.preventDefault();
+/* panels */
+function props(){const i=sel&&item(sel),el=$('#props');if(!i){el.innerHTML='<p style="color:#8a948d">Click an obstacle in the library to add it, then select it to edit. Scroll to zoom; drag empty space to pan.</p>';return}
+const n=(k,l,s)=>`<div><label>${l}</label><input data-k="${k}" type="number" step="${s||.1}" value="${i[k]}"></div>`;
+el.innerHTML=`<b>${i.name}</b>${i.manual?' (manual number)':''}<div class="row">${n('x','X (m)')}${n('y','Y (m)')}${n('w','Width (m)')}${n('d','Depth (m)')}${n('rot','Rotation °',5)}<div><label>Number</label><input data-k="num" type="number" step="1" min="1" value="${i.manual?i.num:''}" placeholder="auto"></div></div><label>Combination</label><select data-k="combo">${['','A','B','C'].map(c=>`<option value="${c}" ${i.combo===c?'selected':''}>${c||'None'}</option>`).join('')}</select><label>ID</label><code style="font-size:11px">${i.id}</code><div class="row" style="margin-top:8px"><button data-a="dup">Duplicate</button><button data-a="del">Delete</button><button data-a="rot">Rotate 15°</button><button data-a="lib">Add to library</button></div>`}
+$('#props').onchange=e=>{const i=item(sel),k=e.target.dataset.k;if(!i||!k)return;let v=e.target.value;
+if(k==='combo')i.combo=v;else if(k==='num'){if(v==='')i.manual=false;else{i.manual=true;i.num=Math.max(1,Math.round(+v))}}else{v=+v||0;if(k==='w'||k==='d')v=Math.max(.1,v);i[k]=v}changed();props()};
+function del(){if(!sel)return;C.items=C.items.filter(i=>i.id!==sel);sel=null;changed();props()}
+$('#props').onclick=e=>{const a=e.target.dataset.a,i=item(sel);if(!a||!i)return;
+if(a==='del')del();else if(a==='rot'){i.rot=(i.rot+15)%360;changed();props()}
+else if(a==='dup'){const c={...i,id:uid(),x:i.x+1,y:i.y+1,manual:false,combo:'',num:''};C.items.push(c);sel=c.id;changed();props()}
+else{const n=prompt('Name for the library entry:',i.name);if(n){D.obstacles.push({key:uid(),base:i.base,name:n,w:i.w,d:i.d,std:false});touch('obstacles');libr()}}};
+document.onkeydown=e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(e.key==='Delete'||e.key==='Backspace')del();if(e.key==='r'&&sel){item(sel).rot=(item(sel).rot+15)%360;changed();props()}};
+function libr(){$('#lib').innerHTML=D.obstacles.map(o=>`<button class="it" data-k="${o.key}"><svg width="46" height="26" viewBox="${-o.w/2-.2} ${-o.d/2-.2} ${o.w+.4} ${o.d+.4}">${sym(o.base,o.w,o.d)}</svg>${o.name}</button>`).join('')}
+$('#lib').onclick=e=>{const b=e.target.closest('[data-k]');if(!b)return;const o=D.obstacles.find(x=>x.key===b.dataset.k),a=C.arena,
+i={id:uid(),type:o.key,base:o.base,name:o.name,x:sn(Math.min(a.l,Math.max(0,view.x+view.w/2))),y:sn(Math.min(a.w,Math.max(0,view.y+view.h/2))),w:o.w,d:o.d,rot:0,num:'',manual:false,combo:''};C.items.push(i);sel=i.id;changed();props()};
+function stats(){const t=total(),s=C.speed>0?Math.ceil(t/C.speed*60):0;$('#stats').innerHTML=`Numbered obstacles: ${C.items.filter(i=>i.num!=='').length}<br>Track points: ${C.track.length}${C.autoTrack?' (auto)':' (manual)'}<br>Total distance: <b>${t.toFixed(1)} m</b><br>Time allowed: <b>${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}</b> at ${C.speed} m/min`}
+function courseUI(){$('#course').innerHTML=`<label>Name</label><input data-c="name" value="${C.name.replace(/"/g,'&quot;')}"><label>Description</label><textarea data-c="desc" rows="3">${C.desc.replace(/</g,'&lt;')}</textarea><div class="row"><div><label>Arena length (m)</label><input data-c="l" type="number" min="5" value="${C.arena.l}"></div><div><label>Arena width (m)</label><input data-c="w" type="number" min="5" value="${C.arena.w}"></div></div><label>Speed (m/min)</label><input data-c="speed" type="number" min="1" value="${C.speed}">`}
+$('#course').onchange=e=>{const k=e.target.dataset.c;if(!k)return;const v=e.target.value;
+if(k==='name'){C.name=v.trim()||C.name;csel()}else if(k==='desc')C.desc=v;else if(k==='speed')C.speed=Math.max(1,+v||350);else C.arena[k]=Math.max(5,+v||C.arena[k]);
+touch('courses');draw();stats();courseUI()};
+const csel=()=>{$('#csel').innerHTML=D.courses.map(c=>`<option value="${c.id}" ${c===C?'selected':''}>${c.name.replace(/</g,'&lt;')}</option>`).join('')};
+const tpls=()=>{$('#tpl').innerHTML='<option value="">Arena templates</option>'+D.templates.map(t=>`<option value="${t.id}">${t.name} (${t.l}×${t.w} m)</option>`).join('')};
+function ui(){sel=null;renum();csel();tpls();libr();courseUI();props();$('#tsnap').classList.toggle('on',D.settings.snap);$('#tgrid').classList.toggle('on',D.settings.grid);$('#ttrack').classList.toggle('on',trackMode);fit();draw();stats()}
+/* toolbar */
+$('#csel').onchange=e=>{C=D.courses.find(c=>c.id===e.target.value);ui();touch()};
+$('#bnew').onclick=()=>{const n=prompt('Course name:','New course');if(n){C=newCourse(n);D.courses.push(C);touch('courses');ui()}};
+$('#bren').onclick=()=>{const n=prompt('Rename course:',C.name);if(n){C.name=n;touch('courses');ui()}};
+$('#bdupc').onclick=()=>{C=norm(JSON.parse(JSON.stringify({...C,id:'',name:C.name+' (copy)'})));D.courses.push(C);touch('courses');ui()};
+$('#bdelc').onclick=()=>{if(!confirm('Delete course "'+C.name+'"? This cannot be undone.'))return;D.courses=D.courses.filter(c=>c!==C);if(!D.courses.length)D.courses.push(newCourse('New course'));C=D.courses[0];touch('courses');ui()};
+$('#tsnap').onclick=()=>{D.settings.snap=!D.settings.snap;touch('settings');ui()};$('#tgrid').onclick=()=>{D.settings.grid=!D.settings.grid;touch('settings');ui()};
+$('#bfit').onclick=fit;$('#ttrack').onclick=()=>{trackMode=!trackMode;$('#ttrack').classList.toggle('on',trackMode);draw()};
+$('#breb').onclick=()=>{C.autoTrack=true;changed()};
+$('#btpl').onclick=()=>{const n=prompt('Template name:',C.arena.l+'×'+C.arena.w+' arena');if(n){D.templates.push({id:uid(),name:n,l:C.arena.l,w:C.arena.w});touch('templates');tpls()}};
+$('#tpl').onchange=e=>{const t=D.templates.find(x=>x.id===e.target.value);if(t){C.arena.l=t.l;C.arena.w=t.w;touch('courses');courseUI();fit();draw()}e.target.value=''};
+$('#bexp').onclick=()=>dl(new Blob([JSON.stringify({app:'CourseCraft',courses:D.courses,obstacles:D.obstacles,settings:D.settings,templates:D.templates},null,2)],{type:'application/json'}),'coursecraft-export.json');
+$('#bimp').onclick=()=>$('#fi').click();
+$('#fi').onchange=async()=>{try{const o=JSON.parse(await $('#fi').files[0].text()),cs=o.courses||(o.items?[o]:[]);
+cs.forEach(c=>{c=norm(c);if(D.courses.some(x=>x.id===c.id)){c.id=uid();c.name+=' (imported)'}D.courses.push(c)});
+(o.obstacles||[]).forEach(b=>{if(!D.obstacles.some(x=>x.key===b.key))D.obstacles.push(b)});(o.templates||[]).forEach(t=>{if(!D.templates.some(x=>x.id===t.id))D.templates.push(t)});
+if(cs.length)C=D.courses[D.courses.length-1];touch('courses','obstacles','templates');ui()}catch(e){alert('Could not import: '+e.message)}$('#fi').value=''};
+const info=()=>{const t=total(),s=Math.ceil(t/C.speed*60);return`Arena ${C.arena.l}×${C.arena.w} m · Distance ${t.toFixed(1)} m · Speed ${C.speed} m/min · Time allowed ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
+$('#bprint').onclick=()=>{sel=null;fit();draw();$('#ph').innerHTML=`<h2 style="margin:0">${C.name.replace(/</g,'&lt;')}</h2><div>${info()}</div><div>${C.desc.replace(/</g,'&lt;')}</div>`;window.print()};
+$('#bpng').onclick=()=>{const a=C.arena,m=3,k=40,w=(a.l+2*m)*k,h=(a.w+2*m)*k,c=svg.cloneNode(true);
+c.setAttribute('viewBox',`${-m} ${-m} ${a.l+2*m} ${a.w+2*m}`);c.setAttribute('width',w);c.setAttribute('height',h);c.setAttribute('xmlns','http://www.w3.org/2000/svg');
+c.querySelectorAll('[data-tp]').forEach(x=>x.remove());c.querySelectorAll('[data-sel]').forEach(x=>x.removeAttribute('stroke'));
+const img=new Image();img.onload=()=>{const cv=document.createElement('canvas');cv.width=w;cv.height=h+90;const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h+90);x.fillStyle='#111';x.font='bold 28px sans-serif';x.fillText(C.name,20,38);x.font='18px sans-serif';x.fillText(info(),20,68);x.drawImage(img,0,90);cv.toBlob(b=>dl(b,C.name+'.png'))};
+img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(c))};
+load();
+</script><script>
+/* install + live-update logic */
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){
+const had=!!navigator.serviceWorker.controller;
+navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!had||document.getElementById('upd'))return;
+const b=document.createElement('div');b.id='upd';b.innerHTML='<span>A new version of CourseCraft is ready.</span><button class="on" id="updb">Update now</button>';
+document.body.appendChild(b);document.getElementById('updb').onclick=()=>{try{flush()}catch(e){}location.reload()}});
+navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.version)document.getElementById('ver').textContent='v'+e.data.version});
+navigator.serviceWorker.register('sw.js').then(reg=>{
+const check=()=>{reg.update().catch(()=>{});if(navigator.serviceWorker.controller)navigator.serviceWorker.controller.postMessage('getVersion')};
+check();setInterval(check,30*60*1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()})}).catch(()=>{})}
+</script>
+</body></html>
