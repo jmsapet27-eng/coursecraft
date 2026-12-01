@@ -268,7 +268,7 @@ cs.forEach(c=>{c=norm(c);if(D.courses.some(x=>x.id===c.id)){c.id=uid();c.name+='
 if(cs.length)C=D.courses[D.courses.length-1];touch('courses','obstacles','templates');ui()}catch(e){alert('Could not import: '+e.message)}$('#fi').value=''};
 /*INFO*/
 function q(v){return String(v||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}
-function fmt(s){return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+function fmt(s){return s+' s'}   /* times are always shown in whole seconds */
 function counts(){const nz=C.items.filter(i=>i.num!=='');return{obst:new Set(nz.map(i=>i.num)).size,eff:nz.length}} /* obstacle = numbered fence (a combination is one); effort = every jumped element */
 function phases(){const tot=total(),p=C.items.filter(i=>i.base==='split').map(i=>along(i.x,i.y)).filter(Boolean).map(b=>b.s).sort((a,b)=>a-b),o=[];let prev=0;p.forEach(v=>{o.push(v-prev);prev=v});o.push(tot-prev);return o}
 function infoLines(){const t=total(),k=counts(),ta=Math.ceil(t/C.speed*60),ph=phases(),d=v=>v||'–';
