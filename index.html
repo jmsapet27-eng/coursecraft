@@ -27,15 +27,16 @@ input,select,textarea{width:100%;background:#1d2023;color:#e8ece9;border:1px sol
 #ov{position:fixed;inset:0;background:#000c;display:flex;align-items:center;justify-content:center;z-index:9}#ov div{background:#23272b;padding:24px;border-radius:8px;max-width:440px}
 [hidden]{display:none!important}
 #stats{background:#1d2023;padding:8px;border-radius:4px;margin-top:8px;line-height:1.7}#ph{display:none}
-@media print{@page{size:landscape;margin:10mm}body{background:#fff;color:#000;height:auto;display:block}#tb,aside,#ov{display:none}#ph{display:block;margin-bottom:6px}#main{display:block}#cv{height:170mm}}
-</style></head><body>
-<div id="ph"></div>
+/* printing: only the course image (same as the PNG export) is printed, scaled to fit one page */
+@media print{@page{margin:8mm}html,body{margin:0;padding:0;background:#fff;color:#000;height:auto;display:block}body>*:not(#ph){display:none!important}#ph{display:block;height:98vh;overflow:hidden;break-inside:avoid}#ph img{display:block;width:100%;height:100%;object-fit:contain;object-position:top center}}
+</style><style id="pgo"></style></head><body>
+<div id="ph"><p>To print the course, use the <b>Print PNG</b> button in CourseCraft.</p></div>
 <div id="tb">
 <select id="csel" aria-label="Course"></select><button id="bnew">New</button><button id="bren">Rename</button><button id="bdupc">Duplicate</button><button id="bdelc">Delete</button><span class="sep"></span>
 <button id="bundo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button><button id="bredo" title="Redo (Ctrl+Y / Ctrl+Shift+Z)" disabled>↷ Redo</button><span class="sep"></span>
 <button id="tsnap">Snap</button><button id="tgrid">Grid</button><button id="bfit">Fit</button><button id="ttrack">Edit track</button><button id="breb">Auto track</button><select id="line" aria-label="Riding line"><option value="tight">Tight line</option><option value="average">Average line</option><option value="wide">Wide line</option></select><button id="bcurv">Auto curves</button><span class="sep"></span>
 <select id="tpl" aria-label="Arena template"><option value="">Arena templates</option></select><button id="btpl">Save template</button><span class="sep"></span>
-<button id="bimp">Import JSON</button><button id="bexp">Export JSON</button><button id="bpng">PNG</button><button id="bprint">Print / PDF</button><input id="fi" type="file" accept=".json" hidden><span id="st" class="warn">Starting…</span><span id="ver"></span></div>
+<button id="bimp">Import JSON</button><button id="bexp">Export JSON</button><button id="bpng" title="Save the course as a PNG image">Export PNG</button><button id="bprint" title="Print the PNG on one page, or save it as a PDF (Ctrl+P)">Print PNG</button><input id="fi" type="file" accept=".json" hidden><span id="st" class="warn">Starting…</span><span id="ver"></span></div>
 <div id="main"><aside><h3>Obstacles</h3><div id="lib"></div></aside><div id="cv"><svg id="svg"></svg></div>
 <aside><h3>Properties</h3><div id="props"></div><h3>Course</h3><div id="course"></div><div id="stats"></div></aside></div>
 <script>
@@ -77,16 +78,38 @@ const bz=(P,a,b,Q,t)=>{const u=1-t,c0=u*u*u,c1=3*u*u*t,c2=3*u*t*t,c3=t*t*t;retur
    - handle length scales with the leg length (and the Tight/Average/Wide setting), so close fences never give kinks or tiny loops,
      while legs that must turn back get a wide, natural swing */
 const unit=(x,y)=>{const l=Math.hypot(x,y);return l>1e-9?[x/l,y/l]:[0,0]};
-function tan(k){const T=C.track,p=T[k],a=T[k-1],b=T[k+1],din=a?unit(p.x-a.x,p.y-a.y):[0,0],dout=b?unit(b.x-p.x,b.y-p.y):[0,0];
-let c=[din[0]+dout[0],din[1]+dout[1]];if(Math.hypot(c[0],c[1])<.3)c=(dout[0]||dout[1])?dout:din;c=unit(c[0],c[1]);
-const it=p.id&&item(p.id);
-if(it){let n=rot(0,1,it.rot);if(n[0]*c[0]+n[1]*c[1]<0)n=[-n[0],-n[1]];return{x:n[0],y:n[1]}}
+/* Crossing direction. The bisector c of the legs in/out says roughly which way the rider travels. Where c is nearly PARALLEL to a jump's face
+   (e.g. fences 7-8-9 in a straight row, faces along the row), the sign is ambiguous, so it is chosen by SG[], which compares the
+   real curves of each choice over the whole run (see pickSigns). Clear cases keep the plain bisector rule. */
+const AMB=.5;let SG=[];
+function tcore(k){const T=C.track,p=T[k],a=T[k-1],b=T[k+1],din=a?unit(p.x-a.x,p.y-a.y):[0,0],dout=b?unit(b.x-p.x,b.y-p.y):[0,0];
+let c=[din[0]+dout[0],din[1]+dout[1]];if(Math.hypot(c[0],c[1])<.3)c=(dout[0]||dout[1])?dout:din;return unit(c[0],c[1])}
+function tanS(k,sg){const p=C.track[k],c=tcore(k),it=p.id&&item(p.id);
+if(it){const n=rot(0,1,it.rot),s=sg||(n[0]*c[0]+n[1]*c[1]<0?-1:1);return{x:n[0]*s,y:n[1]*s}}
 return(c[0]||c[1])?{x:c[0],y:c[1]}:{x:1,y:0}}
-function auto(k){const T=C.track,P=T[k],Q=T[k+1],a=tan(k),b=tan(k+1),L=Math.hypot(Q.x-P.x,Q.y-P.y);
+const tan=k=>tanS(k,SG[k]);
+function autoT(k,a,b){const T=C.track,P=T[k],Q=T[k+1],L=Math.hypot(Q.x-P.x,Q.y-P.y);
 if(L<1e-6)return{c1:{x:P.x,y:P.y},c2:{x:Q.x,y:Q.y}};
 const ux=(Q.x-P.x)/L,uy=(Q.y-P.y)/L,cs=((a.x*ux+a.y*uy)+(b.x*ux+b.y*uy))/2,h=L*(.3+.3*(1-cs)/2)*(LINEF[C.line]/.33);
 return{c1:{x:P.x+a.x*h,y:P.y+a.y*h},c2:{x:Q.x-b.x*h,y:Q.y-b.y*h}}}
-function curves(){const n=Math.max(C.track.length-1,0);C.curves.length=n;for(let k=0;k<n;k++)if(C.autoCurves||!C.curves[k]||!C.curves[k].c1)C.curves[k]=auto(k)}
+const auto=k=>autoT(k,tan(k),tan(k+1));
+/* cost of one leg for a given pair of crossing signs: bending energy of the curve (sum of squared turning) plus a little length */
+function legCost(k,sa,sb){const T=C.track,P=T[k],Q=T[k+1],c=autoT(k,tanS(k,sa),tanS(k+1,sb));let pr=P,ang=null,e=0,len=0;
+for(let i=1;i<=24;i++){const q=bz(P,c.c1,c.c2,Q,i/24),dx=q.x-pr.x,dy=q.y-pr.y,l=Math.hypot(dx,dy);if(l<1e-9)continue;const a=Math.atan2(dy,dx);
+if(ang!==null){let d=a-ang;d=Math.atan2(Math.sin(d),Math.cos(d));e+=d*d}ang=a;len+=l;pr=q}return e*10+len*.01}
+function pickSigns(){const T=C.track,n=T.length;SG=new Array(n).fill(0);const amb=[];
+for(let k=0;k<n;k++){const it=T[k].id&&item(T[k].id);if(!it)continue;const c=tcore(k),nn=rot(0,1,it.rot),d=nn[0]*c[0]+nn[1]*c[1];SG[k]=d<0?-1:1;amb[k]=Math.abs(d)<AMB}
+if(!amb.some(Boolean))return;
+const opt=k=>amb[k]?[1,-1]:[SG[k]];
+const base=SG.slice();let best=[{},],from=[{}];
+opt(0).forEach(s=>{best[0][s]=amb[0]&&s!==base[0]?.001:0});
+for(let k=1;k<n;k++){best[k]={};from[k]={};
+for(const s of opt(k)){let bv=Infinity,bs=0;
+for(const r of opt(k-1)){const v=best[k-1][r]+legCost(k-1,r,s);if(v<bv){bv=v;bs=r}}
+best[k][s]=bv+(amb[k]&&s!==base[k]?.001:0);from[k][s]=bs}}
+let s=opt(n-1).reduce((a,b)=>best[n-1][a]<=best[n-1][b]?a:b);
+for(let k=n-1;k>=0;k--){SG[k]=s;if(k)s=from[k][s]}}
+function curves(){const n=Math.max(C.track.length-1,0);C.curves.length=n;pickSigns();for(let k=0;k<n;k++)if(C.autoCurves||!C.curves[k]||!C.curves[k].c1)C.curves[k]=auto(k)}
 function blen(k){const P=C.track[k],Q=C.track[k+1],c=C.curves[k];let s=0,p=P;for(let i=1;i<=NS;i++){const q=bz(P,c.c1,c.c2,Q,i/NS);s+=Math.hypot(q.x-p.x,q.y-p.y);p=q}return s*MPU}
 const total=()=>{curves();let s=0;for(let k=0;k<C.track.length-1;k++)s+=blen(k);return s};
 const straight=()=>C.track.reduce((s,p,k)=>k?s+Math.hypot(p.x-C.track[k-1].x,p.y-C.track[k-1].y)*MPU:0,0);
@@ -168,9 +191,11 @@ if(!$('#st').className.includes('err'))st('Saved automatically','ok');
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}}
 addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
 /* drawing */
-function draw(){const a=C.arena;let s=`<defs><pattern id="g1" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="#dde4de" stroke-width=".03"/></pattern><pattern id="g5" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M5 0H0V5" fill="none" stroke="#b9c4bc" stroke-width=".06"/></pattern></defs><rect width="${a.l}" height="${a.w}" fill="#f8faf6" stroke="#2c3e2f" stroke-width=".15"/>`;
+function draw(){clearPrint();curves();const a=C.arena;let s=`<defs><pattern id="g1" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="#dde4de" stroke-width=".03"/></pattern><pattern id="g5" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M5 0H0V5" fill="none" stroke="#b9c4bc" stroke-width=".06"/></pattern></defs><rect width="${a.l}" height="${a.w}" fill="#f8faf6" stroke="#2c3e2f" stroke-width=".15"/>`;
 if(D.settings.grid)s+=`<rect width="${a.l}" height="${a.w}" fill="url(#g1)"/><rect width="${a.l}" height="${a.w}" fill="url(#g5)"/>`;
-C.items.forEach(i=>{const o=rot(0,-(i.d/2+.8),i.rot);
+C.items.forEach(i=>{const kk=C.track.findIndex(p=>p.id===i.id),tv=kk>=0?tan(kk):(v=>({x:v[0],y:v[1]}))(rot(0,1,i.rot)),   /* tv = direction the rider crosses the jump */
+/* number sits at the FRONT (approach side) and RIGHT-hand end of the jump, as the rider sees it */
+o=[-tv.x*(i.d/2+.8)-tv.y*(i.w/2),-tv.y*(i.d/2+.8)+tv.x*(i.w/2)];
 s+=`<g data-id="${i.id}" transform="translate(${i.x} ${i.y}) rotate(${i.rot})" style="cursor:move">${sym(i.base,i.w,i.d)}<rect x="${-i.w/2-.2}" y="${-i.d/2-.2}" width="${i.w+.4}" height="${i.d+.4}" fill="transparent" ${sel===i.id?'data-sel stroke="#2e9e5b" stroke-dasharray=".2 .1" stroke-width=".08"':''}/></g>`;
 if(lab(i))s+=`<text x="${i.x+o[0]}" y="${i.y+o[1]+.35}" text-anchor="middle" font-size="1" font-weight="700" fill="#111" stroke="#fff" stroke-width=".2" paint-order="stroke" pointer-events="none">${lab(i)}</text>`;
 if(i.base==='split'){const b=along(i.x,i.y);if(b)s+=`<text x="${i.x}" y="${i.y+1.3}" text-anchor="middle" font-size=".6" fill="#8a4600" stroke="#fff" stroke-width=".14" paint-order="stroke" pointer-events="none">at ${b.s.toFixed(1)} m</text>`}});
@@ -231,6 +256,7 @@ else if(a==='cadd'){const g=parseFloat($('#cdist').value);if(!(g>=.5&&g<=40)){al
 else if(a==='dup'){const c={...i,id:uid(),x:i.x+1,y:i.y+1,manual:false,combo:'',grp:'',num:''};C.items.push(c);sel=c.id;changed();props()}
 else{const n=prompt('Name for the library entry:',i.name);if(n){D.obstacles.push({key:uid(),base:i.base,name:n,w:i.w,d:i.d,std:false});touch('obstacles');libr()}}};
 document.onkeydown=e=>{const k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey,tg=e.target,tx=tg.tagName==='TEXTAREA'||(tg.tagName==='INPUT'&&tg.type!=='number');   /* in text boxes Ctrl+Z keeps its normal typing-undo */
+if(mod&&k==='p'){e.preventDefault();printPNG();return}
 if(mod&&!tx&&(k==='z'||k==='y')){e.preventDefault();(k==='y'||e.shiftKey)?redo():undo();return}
 if(/INPUT|TEXTAREA|SELECT/.test(tg.tagName))return;if(e.key==='Delete'||e.key==='Backspace')del();if(e.key==='r'&&sel){item(sel).rot=(item(sel).rot+15)%360;changed();props()}};
 function libr(){$('#lib').innerHTML=D.obstacles.map(o=>`<button class="it" data-k="${o.key}"><svg width="46" height="26" viewBox="${-o.w/2-.2} ${-o.d/2-.2} ${o.w+.4} ${o.d+.4}">${sym(o.base,o.w,o.d)}</svg>${o.name}</button>`).join('')}
@@ -275,8 +301,8 @@ function infoLines(){const t=total(),k=counts(),ta=Math.ceil(t/C.speed*60),ph=ph
 const L=[['Class: '+d(C.cls),'Heights: '+d(C.heights)],['Course: '+C.name,'Arena: '+d(C.arenaName)+' ('+C.arena.l+'×'+C.arena.w+' m)','Designer: '+d(C.designer)],['Obstacles: '+k.obst,'Efforts: '+k.eff,'Distance: '+t.toFixed(1)+' m','Speed: '+C.speed+' m/min'],['Time allowed: '+fmt(ta),'Time limit: '+fmt(ta*2)]];
 if(ph.length>1)ph.forEach((x,i)=>{const s=Math.ceil(x/C.speed*60);L.push(['Phase '+(i+1)+': '+x.toFixed(1)+' m','allowed '+fmt(s),'limit '+fmt(s*2)])});return L}
 /*ENDINFO*/
-$('#bprint').onclick=()=>{sel=null;fit();draw();$('#ph').innerHTML='<h2 style="margin:0">'+q(C.show||C.name)+'</h2>'+infoLines().map(r=>'<div>'+q(r.join('   |   '))+'</div>').join('')+'<div>'+q(C.desc)+'</div>';window.print()};
-$('#bpng').onclick=()=>{const a=C.arena,m=3,k=40,w=(a.l+2*m)*k,h=(a.w+2*m)*k,c=svg.cloneNode(true),rows=infoLines();
+/* one image generator, used by both Export PNG and Print PNG */
+function makePNG(done){const a=C.arena,m=3,k=40,w=(a.l+2*m)*k,h=(a.w+2*m)*k,c=svg.cloneNode(true),rows=infoLines();
 c.setAttribute('viewBox',`${-m} ${-m} ${a.l+2*m} ${a.w+2*m}`);c.setAttribute('width',w);c.setAttribute('height',h);c.setAttribute('xmlns','http://www.w3.org/2000/svg');
 c.querySelectorAll('[data-tp],[data-rx]').forEach(x=>x.remove());c.querySelectorAll('[data-sel]').forEach(x=>x.removeAttribute('stroke'));
 c.querySelectorAll('[data-sl]').forEach(x=>{const bb=+x.dataset.sl;if(bb>33)x.remove();else{x.textContent=bb.toFixed(1)+' m ('+x.dataset.ss+' str)';x.setAttribute('font-size','.7')}});
@@ -285,8 +311,14 @@ mc.font='600 '+F(fs);const lines=[];rows.forEach(r=>{let cur='';r.forEach(it=>{c
 const th=Math.round(fs*1.9),H=pad+th+lines.length*lh+pad,cv=document.createElement('canvas');cv.width=w;cv.height=h+H;const x=cv.getContext('2d');
 x.fillStyle='#fff';x.fillRect(0,0,w,h+H);x.fillStyle='#eef2ef';x.fillRect(0,0,w,H);x.fillStyle='#2e9e5b';x.fillRect(0,H-6,w,6);
 x.fillStyle='#111';x.textBaseline='alphabetic';x.font='700 '+F(Math.round(fs*1.5));x.fillText(C.show||C.name,pad,pad+Math.round(fs*1.3));
-x.font='600 '+F(fs);lines.forEach((l,i)=>x.fillText(l,pad,pad+th+(i+1)*lh-Math.round(fs*.35)));x.drawImage(img,0,H);cv.toBlob(b=>dl(b,C.name+'.png'))};
-img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(c))};
+x.font='600 '+F(fs);lines.forEach((l,i)=>x.fillText(l,pad,pad+th+(i+1)*lh-Math.round(fs*.35)));x.drawImage(img,0,H);cv.toBlob(b=>done(b,cv.width,cv.height))};
+img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(c))}
+$('#bpng').onclick=()=>makePNG(b=>dl(b,C.name+'.png'));
+function clearPrint(){const m=document.querySelector('#ph img');if(m){URL.revokeObjectURL(m.src);$('#ph').innerHTML='<p>To print the course, use the <b>Print PNG</b> button in CourseCraft.</p>'}}
+function printPNG(){makePNG((b,w,h)=>{if(!b){alert('Could not create the image for printing.');return}
+clearPrint();$('#pgo').textContent='@page{size:'+(w>h?'landscape':'portrait')+'}';   /* page turns to suit the image */
+const m=new Image();m.alt='Course plan';m.onload=()=>{$('#ph').replaceChildren(m);setTimeout(()=>window.print(),100)};m.src=URL.createObjectURL(b)})}
+$('#bprint').onclick=printPNG;
 load();
 </script><script>
 /* install + live-update logic */
