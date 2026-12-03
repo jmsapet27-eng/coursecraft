@@ -34,7 +34,7 @@ input,select,textarea{width:100%;background:#1d2023;color:#e8ece9;border:1px sol
 <div id="tb">
 <select id="csel" aria-label="Course"></select><button id="bnew">New</button><button id="bren">Rename</button><button id="bdupc">Duplicate</button><button id="bdelc">Delete</button><span class="sep"></span>
 <button id="bundo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button><button id="bredo" title="Redo (Ctrl+Y / Ctrl+Shift+Z)" disabled>↷ Redo</button><span class="sep"></span>
-<button id="tsnap">Snap</button><button id="tgrid">Grid</button><button id="bfit">Fit</button><button id="ttrack">Edit track</button><button id="breb">Auto track</button><select id="line" aria-label="Riding line"><option value="tight">Tight line</option><option value="average">Average line</option><option value="wide">Wide line</option></select><button id="bcurv">Auto curves</button><span class="sep"></span>
+<button id="tsnap">Snap</button><button id="tgrid">Grid</button><button id="bfit">Fit</button><button id="ttrack">Edit track</button><button id="breb">Auto track</button><select id="line" aria-label="Riding line"><option value="tight">Tight line</option><option value="average">Average line</option><option value="wide">Wide line</option></select><button id="bcurv">Auto curves</button><button id="ttc" title="Colour the riding line by how tight each turn is (green / blue / red)">Turn check</button><span class="sep"></span>
 <select id="tpl" aria-label="Arena template"><option value="">Arena templates</option></select><button id="btpl">Save template</button><span class="sep"></span>
 <button id="bimp">Import JSON</button><button id="bexp">Export JSON</button><button id="bpng" title="Save the course as a PNG image">Export PNG</button><button id="bprint" title="Print the PNG on one page, or save it as a PDF (Ctrl+P)">Print PNG</button><input id="fi" type="file" accept=".json" hidden><span id="st" class="warn">Starting…</span><span id="ver"></span></div>
 <div id="main"><aside><h3>Obstacles</h3><div id="lib"></div></aside><div id="cv"><svg id="svg"></svg></div>
@@ -110,6 +110,31 @@ best[k][s]=bv+(amb[k]&&s!==base[k]?.001:0);from[k][s]=bs}}
 let s=opt(n-1).reduce((a,b)=>best[n-1][a]<=best[n-1][b]?a:b);
 for(let k=n-1;k>=0;k--){SG[k]=s;if(k)s=from[k][s]}}
 function curves(){const n=Math.max(C.track.length-1,0);C.curves.length=n;pickSigns();for(let k=0;k<n;k++)if(C.autoCurves||!C.curves[k]||!C.curves[k].c1)C.curves[k]=auto(k)}
+/* TURN CHECK: rates every leg of the riding line.
+   - landing straight: how far the line stays within the straight tolerance (default 35 degrees) of the direction it left the fence (needed after a jump)
+   - approach straight: the same, measured back from the next fence (needed before a jump)
+   - arc: the tightest part of the leg, as a circle diameter
+   green = comfortable, blue = tighter / technical, red = too tight. Legs inside a combination are not rated. */
+const TCOL=['#2e9e5b','#2b7de9','#d93025'],TC0={on:false,buf:10.8,green:20,red:12,dev:35};
+const tc=()=>Object.assign({},TC0,D.settings.tc||{}),isJump=i=>!!i&&!['start','finish','split','ingate','outgate','jury'].includes(i.base);
+const wrapA=a=>Math.atan2(Math.sin(a),Math.cos(a));
+function legTurn(k,t){const T=C.track,P=T[k],Q=T[k+1],c=C.curves[k],N=NS,ia=item(P.id),ib=item(Q.id),DEV=t.dev*Math.PI/180;
+if(ia&&ib&&ia.grp&&ia.grp===ib.grp)return{k,sc:0,diam:Infinity,why:[],combo:true};
+const sA=[0],h=[];let pr=P;for(let i=1;i<=N;i++){const q=bz(P,c.c1,c.c2,Q,i/N),dx=q.x-pr.x,dy=q.y-pr.y;sA[i]=sA[i-1]+Math.hypot(dx,dy);h[i-1]=Math.atan2(dy,dx);pr=q}
+const L=sA[N];if(L<1e-6)return{k,sc:0,diam:Infinity,why:[]};
+let minR=Infinity;for(let j=0;j+3<=N;j++){const dth=Math.abs(wrapA(h[j+2]-h[j])),ds=(sA[j+2]+sA[j+3]-sA[j]-sA[j+1])/2;if(dth>1e-6&&ds/dth<minR)minR=ds/dth}
+let m=0;while(m<N&&Math.abs(wrapA(h[m]-h[0]))<=DEV)m++;const Ls=m>=N?L:sA[m];
+m=N-1;while(m>=0&&Math.abs(wrapA(h[m]-h[N-1]))<=DEV)m--;const La=m<0?L:L-sA[m+1];
+const B=Math.min(t.buf,L/3),diam=2*minR,why=[];let sc=0;
+if(diam<t.green){sc=1;why.push('tight arc')}if(diam<t.red){sc=2}
+if(isJump(ia)&&Ls<B){sc=Math.max(sc,Ls<B/2?2:1);why.push('short straight after landing')}
+if(isJump(ib)&&La<B){sc=Math.max(sc,La<B/2?2:1);why.push('short straight before takeoff')}
+return{k,sc,diam,Ls,La,B,L,why}}
+const turnInfo=()=>{const t=tc(),o=[];for(let k=0;k<C.track.length-1;k++)o.push(legTurn(k,t));return o};
+function pname(k){const p=C.track[k],i=p&&item(p.id);return i?(['start','finish'].includes(i.base)?i.name:(lab(i)||i.name)):'point '+(k+1)}
+function tcStats(){const t=tc();if(!t.on||C.track.length<2)return'';const I=turnInfo(),n=[0,0,0];I.forEach(x=>n[x.sc]++);
+const sp=(c,w)=>'<span style="color:'+TCOL[c]+'">'+w+'</span>';
+return'<br><b>Turn check</b>: '+sp(0,n[0]+' green')+' · '+sp(1,n[1]+' blue')+' · '+sp(2,n[2]+' red')+I.filter(x=>x.sc).map(x=>'<br><small style="color:'+TCOL[x.sc]+'">'+q(pname(x.k))+' → '+q(pname(x.k+1))+': '+(x.sc>1?'red':'blue')+(isFinite(x.diam)?', arc ⌀ '+x.diam.toFixed(0)+' m':'')+(x.why.length?' ('+x.why.join(', ')+')':'')+'</small>').join('')}
 function blen(k){const P=C.track[k],Q=C.track[k+1],c=C.curves[k];let s=0,p=P;for(let i=1;i<=NS;i++){const q=bz(P,c.c1,c.c2,Q,i/NS);s+=Math.hypot(q.x-p.x,q.y-p.y);p=q}return s*MPU}
 const total=()=>{curves();let s=0;for(let k=0;k<C.track.length-1;k++)s+=blen(k);return s};
 const straight=()=>C.track.reduce((s,p,k)=>k?s+Math.hypot(p.x-C.track[k-1].x,p.y-C.track[k-1].y)*MPU:0,0);
@@ -200,11 +225,11 @@ s+=`<g data-id="${i.id}" transform="translate(${i.x} ${i.y}) rotate(${i.rot})" s
 if(lab(i))s+=`<text x="${i.x+o[0]}" y="${i.y+o[1]+.35}" text-anchor="middle" font-size="1" font-weight="700" fill="#111" stroke="#fff" stroke-width=".2" paint-order="stroke" pointer-events="none">${lab(i)}</text>`;
 if(i.base==='split'){const b=along(i.x,i.y);if(b)s+=`<text x="${i.x}" y="${i.y+1.3}" text-anchor="middle" font-size=".6" fill="#8a4600" stroke="#fff" stroke-width=".14" paint-order="stroke" pointer-events="none">at ${b.s.toFixed(1)} m</text>`}});
 {const G={};C.items.forEach(i=>{if(i.grp)(G[i.grp]=G[i.grp]||[]).push(i)});Object.values(G).forEach(m=>{m.sort(byLetter);for(let k=1;k<m.length;k++){const a=m[k-1],b=m[k],g=Math.hypot(b.x-a.x,b.y-a.y)-(a.d+b.d)/2;s+=`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#7a4fb0" stroke-width=".07" stroke-dasharray=".25 .2" pointer-events="none"/>`}})}
-const T=C.track;curves();if(T.length>1){let dd='M'+T[0].x+' '+T[0].y,ch='',lb='';
-T.forEach((p,k)=>{if(!k)return;const q=T[k-1],c=C.curves[k-1],m=bz(q,c.c1,c.c2,p,.5),ia=item(q.id),ib=item(p.id),bb=blen(k-1)-((ia?ia.d:0)+(ib?ib.d:0))/2,sr=Math.max(1,Math.round((bb-3.7)/3.6));dd+=`C${c.c1.x} ${c.c1.y} ${c.c2.x} ${c.c2.y} ${p.x} ${p.y}`;
+const T=C.track;curves();if(T.length>1){const TI=tc().on?turnInfo():null;let dd='M'+T[0].x+' '+T[0].y,ch='',lb='',pl='';
+T.forEach((p,k)=>{if(!k)return;const q=T[k-1],c=C.curves[k-1],m=bz(q,c.c1,c.c2,p,.5),ia=item(q.id),ib=item(p.id),bb=blen(k-1)-((ia?ia.d:0)+(ib?ib.d:0))/2,sr=Math.max(1,Math.round((bb-3.7)/3.6));dd+=`C${c.c1.x} ${c.c1.y} ${c.c2.x} ${c.c2.y} ${p.x} ${p.y}`;if(TI)pl+=`<path d="M${q.x} ${q.y}C${c.c1.x} ${c.c1.y} ${c.c2.x} ${c.c2.y} ${p.x} ${p.y}" fill="none" stroke="${TCOL[TI[k-1].sc]}" stroke-width=".16" stroke-linecap="round" pointer-events="none"/>`;
 ch+=`<line x1="${q.x}" y1="${q.y}" x2="${p.x}" y2="${p.y}" stroke="#8a948d" stroke-width=".05" stroke-dasharray=".3 .3" pointer-events="none"/>`;
 lb+=`<text x="${m.x}" y="${m.y-.3}" text-anchor="middle" font-size=".7" fill="#145" stroke="#fff" stroke-width=".15" paint-order="stroke" pointer-events="none" data-sl="${bb}" data-ss="${sr}">${bb.toFixed(1)} m</text>`});
-s+=ch+`<path id="rl" d="${dd}" fill="none" stroke="#2e9e5b" stroke-width=".16" stroke-linecap="round" pointer-events="none"/>`+lb}
+s+=ch+pl+`<path id="rl" d="${dd}" fill="none" stroke="${TI?'none':'#2e9e5b'}" stroke-width=".16" stroke-linecap="round" pointer-events="none"/>`+lb}
 if(trackMode)T.forEach((p,k)=>{const c=C.curves[k];if(c)['c1','c2'].forEach((n,j)=>{const a=j?T[k+1]:p,h=c[n];s+=`<line data-rx x1="${a.x}" y1="${a.y}" x2="${h.x}" y2="${h.y}" stroke="#d9a21b" stroke-width=".06" pointer-events="none"/><rect data-rx data-cp="${k}-${j+1}" x="${h.x-.3}" y="${h.y-.3}" width=".6" height=".6" fill="#f0c36a" stroke="#333" stroke-width=".06" style="cursor:grab"/>`});
 s+=`<circle data-tp="${k}" cx="${p.x}" cy="${p.y}" r=".4" fill="#2e9e5b" stroke="#fff" stroke-width=".1" style="cursor:grab"/>`});
 {const si=sel&&item(sel);if(si)s+=handles(si)}
@@ -265,14 +290,15 @@ i={id:uid(),type:o.key,base:o.base,name:o.name,x:sn(Math.min(a.l,Math.max(0,view
 const b=pointAt((pos[gi]+pos[gi+1])/2);if(b){i.x=r2(b.x);i.y=r2(b.y);i.rot=perpRot(b)}}
 C.items.push(i);sel=i.id;changed();props()};
 function stats(){const t=total(),sd=straight(),ta=Math.ceil(t/C.speed*60),k=counts(),ph=phases(),pe=document.getElementById('rl'),sv=pe?pe.getTotalLength()*MPU:0;
-$('#stats').innerHTML=`Obstacles: ${k.obst} · Efforts: ${k.eff}<br>Riding line: ${C.line}${C.autoCurves?' (auto curves)':' (manual curves)'}<br>Straight-line distance: ${sd.toFixed(1)} m<br>Curved distance: ${t.toFixed(1)} m<br>Total course distance: <b>${t.toFixed(1)} m</b><br>Time allowed: <b>${fmt(ta)}</b> at ${C.speed} m/min<br>Time limit: <b>${fmt(ta*2)}</b>${ph.length>1?'<br>'+ph.map((x,i)=>{const s=Math.ceil(x/C.speed*60);return`Phase ${i+1}: ${x.toFixed(1)} m · ${fmt(s)} (limit ${fmt(s*2)})`}).join('<br>'):''}${pe?`<br><small>SVG path check: ${sv.toFixed(2)} m</small>`:''}`}
-function courseUI(){$('#course').innerHTML=`<label>Name</label><input data-c="name" value="${C.name.replace(/"/g,'&quot;')}"><label>Show name</label><input data-c="show" value="${q(C.show)}"><label>Class name</label><input data-c="cls" value="${q(C.cls)}"><label>Heights</label><input data-c="heights" value="${q(C.heights)}"><label>Course designer</label><input data-c="designer" value="${q(C.designer)}"><label>Arena name</label><input data-c="arenaName" value="${q(C.arenaName)}"><label>Description</label><textarea data-c="desc" rows="3">${C.desc.replace(/</g,'&lt;')}</textarea><div class="row"><div><label>Arena length (m)</label><input data-c="l" type="number" min="5" value="${C.arena.l}"></div><div><label>Arena width (m)</label><input data-c="w" type="number" min="5" value="${C.arena.w}"></div></div><label>Speed (m/min)</label><input data-c="speed" type="number" min="1" value="${C.speed}">`}
+$('#stats').innerHTML=`Obstacles: ${k.obst} · Efforts: ${k.eff}<br>Riding line: ${C.line}${C.autoCurves?' (auto curves)':' (manual curves)'}<br>Straight-line distance: ${sd.toFixed(1)} m<br>Curved distance: ${t.toFixed(1)} m<br>Total course distance: <b>${t.toFixed(1)} m</b><br>Time allowed: <b>${fmt(ta)}</b> at ${C.speed} m/min<br>Time limit: <b>${fmt(ta*2)}</b>${ph.length>1?'<br>'+ph.map((x,i)=>{const s=Math.ceil(x/C.speed*60);return`Phase ${i+1}: ${x.toFixed(1)} m · ${fmt(s)} (limit ${fmt(s*2)})`}).join('<br>'):''}${tcStats()}${pe?`<br><small>SVG path check: ${sv.toFixed(2)} m</small>`:''}`}
+function courseUI(){$('#course').innerHTML=`<label>Name</label><input data-c="name" value="${C.name.replace(/"/g,'&quot;')}"><label>Show name</label><input data-c="show" value="${q(C.show)}"><label>Class name</label><input data-c="cls" value="${q(C.cls)}"><label>Heights</label><input data-c="heights" value="${q(C.heights)}"><label>Course designer</label><input data-c="designer" value="${q(C.designer)}"><label>Arena name</label><input data-c="arenaName" value="${q(C.arenaName)}"><label>Description</label><textarea data-c="desc" rows="3">${C.desc.replace(/</g,'&lt;')}</textarea><div class="row"><div><label>Arena length (m)</label><input data-c="l" type="number" min="5" value="${C.arena.l}"></div><div><label>Arena width (m)</label><input data-c="w" type="number" min="5" value="${C.arena.w}"></div></div><label>Speed (m/min)</label><input data-c="speed" type="number" min="1" value="${C.speed}"><h3 style="margin-top:14px">Turn check</h3>${(t=>`<label>Straight buffer after / before a jump (m)</label><input data-tc="buf" type="number" min="0" step=".1" value="${t.buf}"><div class="row"><div><label>Green: arc ⌀ ≥ (m)</label><input data-tc="green" type="number" min="1" step=".5" value="${t.green}"></div><div><label>Red: arc ⌀ &lt; (m)</label><input data-tc="red" type="number" min="1" step=".5" value="${t.red}"></div></div><label>Counts as straight within (°)</label><input data-tc="dev" type="number" min="1" max="90" step="1" value="${t.dev}"><div style="margin-top:6px;line-height:1.6"><span style="color:${TCOL[0]}">■</span> green comfortable · <span style="color:${TCOL[1]}">■</span> blue tighter · <span style="color:${TCOL[2]}">■</span> red too tight<br><small style="color:#8a948d">Press Turn check in the toolbar to show it. Combination legs are not rated.</small></div>`)(tc())}`}
+$('#course').addEventListener('change',e=>{const k=e.target.dataset.tc;if(!k)return;const v=+e.target.value;D.settings.tc={...tc(),[k]:v>0?v:TC0[k]};touch('settings');draw();stats()});
 $('#course').onchange=e=>{const k=e.target.dataset.c;if(!k)return;const v=e.target.value;
 if(k==='name'){C.name=v.trim()||C.name;csel()}else if(k==='desc')C.desc=v;else if(['show','cls','heights','designer','arenaName'].includes(k))C[k]=v;else if(k==='speed')C.speed=Math.max(1,+v||350);else C.arena[k]=Math.max(5,+v||C.arena[k]);
 touch('courses');draw();stats();courseUI()};
 const csel=()=>{$('#csel').innerHTML=D.courses.map(c=>`<option value="${c.id}" ${c===C?'selected':''}>${c.name.replace(/</g,'&lt;')}</option>`).join('')};
 const tpls=()=>{$('#tpl').innerHTML='<option value="">Arena templates</option>'+D.templates.map(t=>`<option value="${t.id}">${t.name} (${t.l}×${t.w} m)</option>`).join('')};
-function ui(){sel=null;tidy();renum();if(C.autoTrack)rebuild();$('#line').value=C.line;csel();tpls();libr();courseUI();props();$('#tsnap').classList.toggle('on',D.settings.snap);$('#tgrid').classList.toggle('on',D.settings.grid);$('#ttrack').classList.toggle('on',trackMode);fit();draw();stats();baseline()}
+function ui(){sel=null;tidy();renum();if(C.autoTrack)rebuild();$('#line').value=C.line;csel();tpls();libr();courseUI();props();$('#tsnap').classList.toggle('on',D.settings.snap);$('#tgrid').classList.toggle('on',D.settings.grid);$('#ttrack').classList.toggle('on',trackMode);$('#ttc').classList.toggle('on',tc().on);fit();draw();stats();baseline()}
 /* toolbar */
 $('#csel').onchange=e=>{C=D.courses.find(c=>c.id===e.target.value);ui();touch()};
 $('#bnew').onclick=()=>{const n=prompt('Course name:','New course');if(n){C=newCourse(n);D.courses.push(C);touch('courses');ui()}};
@@ -282,6 +308,7 @@ $('#bdelc').onclick=()=>{if(!confirm('Delete course "'+C.name+'"? This cannot be
 $('#tsnap').onclick=()=>{D.settings.snap=!D.settings.snap;touch('settings');ui()};$('#tgrid').onclick=()=>{D.settings.grid=!D.settings.grid;touch('settings');ui()};
 $('#bundo').onclick=undo;$('#bredo').onclick=redo;$('#bfit').onclick=fit;$('#ttrack').onclick=()=>{trackMode=!trackMode;$('#ttrack').classList.toggle('on',trackMode);draw()};
 $('#line').onchange=e=>{if(!C.autoCurves&&!confirm('Replace your manual curve adjustments with automatic curves?')){e.target.value=C.line;return}C.line=e.target.value;C.autoCurves=true;draw();stats();touch('courses')};
+$('#ttc').onclick=()=>{D.settings.tc={...tc(),on:!tc().on};$('#ttc').classList.toggle('on',tc().on);touch('settings');draw();stats()};
 $('#bcurv').onclick=()=>{C.autoCurves=true;draw();stats();touch('courses')};
 $('#breb').onclick=()=>{C.autoTrack=true;changed()};
 $('#btpl').onclick=()=>{const n=prompt('Template name:',C.arena.l+'×'+C.arena.w+' arena');if(n){D.templates.push({id:uid(),name:n,l:C.arena.l,w:C.arena.w});touch('templates');tpls()}};
@@ -299,6 +326,7 @@ function counts(){const nz=C.items.filter(i=>i.num!=='');return{obst:new Set(nz.
 function phases(){const tot=total(),p=C.items.filter(i=>i.base==='split').map(i=>along(i.x,i.y)).filter(Boolean).map(b=>b.s).sort((a,b)=>a-b),o=[];let prev=0;p.forEach(v=>{o.push(v-prev);prev=v});o.push(tot-prev);return o}
 function infoLines(){const t=total(),k=counts(),ta=Math.ceil(t/C.speed*60),ph=phases(),d=v=>v||'–';
 const L=[['Class: '+d(C.cls),'Heights: '+d(C.heights)],['Course: '+C.name,'Arena: '+d(C.arenaName)+' ('+C.arena.l+'×'+C.arena.w+' m)','Designer: '+d(C.designer)],['Obstacles: '+k.obst,'Efforts: '+k.eff,'Distance: '+t.toFixed(1)+' m','Speed: '+C.speed+' m/min'],['Time allowed: '+fmt(ta),'Time limit: '+fmt(ta*2)]];
+const tt=tc();if(tt.on)L.push(['Turn check: green = arc ⌀ ≥ '+tt.green+' m','red = arc ⌀ < '+tt.red+' m','blue = in between','straight buffer '+tt.buf+' m']);
 if(ph.length>1)ph.forEach((x,i)=>{const s=Math.ceil(x/C.speed*60);L.push(['Phase '+(i+1)+': '+x.toFixed(1)+' m','allowed '+fmt(s),'limit '+fmt(s*2)])});return L}
 /*ENDINFO*/
 /* one image generator, used by both Export PNG and Print PNG */
